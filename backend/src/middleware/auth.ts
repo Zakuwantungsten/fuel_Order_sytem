@@ -589,13 +589,17 @@ export const optionalAuth = async (
     const token = authHeader.substring(7);
     const decoded = jwt.verify(token, config.jwtSecret) as JWTPayload;
 
-    const user = await User.findById(decoded.userId);
-    
-    if (user && user.isActive && !user.isDeleted) {
+    const user = await User.findById(decoded.userId)
+      .select('username role isActive isDeleted isBanned');
+
+    // SECURITY: take role/username from the DB record, not the JWT payload, and
+    // honour isBanned — mirror authenticate() so a demoted/renamed/banned user
+    // can never retain stale privileges on an optionally-authenticated route.
+    if (user && user.isActive && !user.isDeleted && !user.isBanned) {
       req.user = {
         userId: decoded.userId,
-        username: decoded.username,
-        role: decoded.role,
+        username: user.username,
+        role: user.role,
       };
     }
 
