@@ -82,7 +82,18 @@ export const BLOCKED_UA_PATTERNS: RegExp[] = [
   /wp[\s_-]*scan/,
 ];
 
+// Per-IP hit counter. Bounded with FIFO eviction so a flood of unique client
+// IPs (bots/scanners hitting a public API) cannot grow this Map without limit —
+// mirrors the cap in rateLimiters.ts. Prevents a slow memory leak.
 const _hitCounts = new Map<string, number>();
+const HIT_COUNTS_MAX = 50_000;
+function capHitCounts(): void {
+  while (_hitCounts.size > HIT_COUNTS_MAX) {
+    const first = _hitCounts.keys().next().value;
+    if (first === undefined) break;
+    _hitCounts.delete(first);
+  }
+}
 
 interface BotConfig {
   enabled: boolean;
@@ -161,6 +172,7 @@ export function uaBlockingMiddleware(req: Request, res: Response, next: NextFunc
   const ip = clientIP;
   const hits = (_hitCounts.get(ip) || 0) + 1;
   _hitCounts.set(ip, hits);
+  capHitCounts();
 
   const effectiveAction = _botConfig.action === 'challenge' ? 'block' : _botConfig.action;
 

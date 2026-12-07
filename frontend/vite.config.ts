@@ -52,7 +52,7 @@ export default defineConfig(({ command }) => ({
           // excel-vendor prevents opening a CSV-capable page (FuelRecords /
           // MonthlySummary) from eagerly pulling the ~600 kB spreadsheet chunk.
           'csv-vendor': ['papaparse'],
-          'pdf-vendor': ['jspdf', 'html2canvas'],
+          'pdf-vendor': ['html2canvas'],
           'socket-vendor': ['socket.io-client'],
           'icons-vendor': ['lucide-react'],
         },

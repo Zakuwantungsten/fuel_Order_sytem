@@ -123,6 +123,20 @@ app.use(helmet({
   referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
 }));
 
+// ✅ SECURITY: Permissions-Policy — this is a REST API that needs no browser
+//    features. Deny all powerful features so a response rendered in a browser
+//    context cannot access camera, mic, geolocation, etc. (Helmet v5+ no longer
+//    sets this header by default, so it is declared explicitly.)
+app.use((_req, res, next) => {
+  res.setHeader(
+    'Permissions-Policy',
+    'accelerometer=(), autoplay=(), camera=(), display-capture=(), encrypted-media=(), ' +
+      'fullscreen=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), ' +
+      'midi=(), payment=(), picture-in-picture=(), usb=(), interest-cohort=()'
+  );
+  next();
+});
+
 // ✅ SECURITY: Strip technology-revealing response headers
 app.use(fingerprintObfuscationMiddleware);
 
@@ -471,6 +485,19 @@ const startServer = async () => {
     } else {
       logger.info(`Secondary worker ${getWorkerInstanceId()} — HTTP/WS only (crons/change-streams skipped)`);
     }
+
+    // ── HTTP server timeouts (hardening, production-safe) ──────────────────
+    // keepAliveTimeout must exceed the upstream proxy's idle timeout (nginx/
+    // Cloudflare, typically 60s) so Node never closes a socket the proxy is
+    // about to reuse — this is the standard fix for intermittent 502s behind a
+    // load balancer. headersTimeout must be strictly greater than
+    // keepAliveTimeout (Node requirement). requestTimeout is left at Node's
+    // generous 5-minute default so slow/large legitimate requests (bulk import,
+    // PDF/Excel export) are never cut off — this only bounds truly stuck
+    // requests and adds slow-client (slowloris) margin.
+    httpServer.keepAliveTimeout = 65_000;   // 65s  (> proxy idle)
+    httpServer.headersTimeout   = 66_000;   // 66s  (> keepAliveTimeout)
+    httpServer.requestTimeout   = 300_000;  // 5min (explicit Node default)
 
     // Start listening
     httpServer.listen(PORT, () => {

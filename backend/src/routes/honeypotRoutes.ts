@@ -165,8 +165,18 @@ setInterval(refreshHoneypotConfig, 60_000);
 /** Paths registered on the router (builtins only — DB extras matched in handler). */
 const REGISTERED_PATHS = new Set(BUILTIN_HONEYPOT_PATHS);
 
-// Per-IP hit counter for alert escalation
+// Per-IP hit counter for alert escalation. Bounded with FIFO eviction so a
+// flood of unique scanner IPs cannot grow this Map without limit (honeypot paths
+// are hit constantly by bots). Prevents a slow memory leak.
 const _hitCounts = new Map<string, number>();
+const HIT_COUNTS_MAX = 50_000;
+function capHitCounts(): void {
+  while (_hitCounts.size > HIT_COUNTS_MAX) {
+    const first = _hitCounts.keys().next().value;
+    if (first === undefined) break;
+    _hitCounts.delete(first);
+  }
+}
 
 function isHoneypotPath(requestPath: string): boolean {
   if (REGISTERED_PATHS.has(requestPath)) return true;
@@ -192,6 +202,7 @@ function honeypotHandler(req: Request, res: Response): void {
 
   const hits = (_hitCounts.get(ip) || 0) + 1;
   _hitCounts.set(ip, hits);
+  capHitCounts();
 
   logger.warn(`[Honeypot] Trap hit from ${ip}: ${req.method} ${path}`);
 

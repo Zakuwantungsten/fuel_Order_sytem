@@ -580,7 +580,8 @@ export const login = async (req: AuthRequest, res: Response): Promise<void> => {
         req.get('user-agent')
       );
       
-      throw new ApiError(401, 'Invalid username. Please check your credentials and try again.');
+      // Generic message — do NOT reveal whether the username exists (prevents user enumeration)
+      throw new ApiError(401, 'Invalid username or password. Please check your credentials and try again.');
     }
 
     // Check if user is banned
@@ -634,7 +635,8 @@ export const login = async (req: AuthRequest, res: Response): Promise<void> => {
       if (user.lockedUntil && user.lockedUntil > new Date()) {
         throw new ApiError(403, `Too many failed login attempts. Account locked for ${lockoutMinutes} minutes.`);
       }
-      throw new ApiError(401, 'Invalid password. Please check your credentials and try again.');
+      // Generic message — identical to the unknown-username case to prevent user enumeration
+      throw new ApiError(401, 'Invalid username or password. Please check your credentials and try again.');
     }
 
     // Reset failed login tracking on successful authentication (Gap 4)

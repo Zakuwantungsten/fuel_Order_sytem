@@ -33,6 +33,11 @@ module.exports = {
 
       env_production: {
         NODE_ENV: 'production',
+        // Cap glibc malloc arenas. Node under concurrency spawns many arenas and
+        // glibc rarely returns freed pages to the OS, so RSS (what pm2 reports)
+        // creeps up even when the V8 heap is healthy. MALLOC_ARENA_MAX=2 sharply
+        // reduces that native-memory fragmentation with negligible perf impact.
+        MALLOC_ARENA_MAX: '2',
       },
     },
   ],
