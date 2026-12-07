@@ -1,0 +1,15 @@
+# Normalize line endings: store LF in git, check out LF everywhere (incl. Windows).
+# Prevents spurious whole-tree "modified" diffs when switching between machines.
+* text=auto eol=lf
+
+# Keep binary assets untouched
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.xlsx binary
+*.woff binary
+*.woff2 binary
+*.ttf binary

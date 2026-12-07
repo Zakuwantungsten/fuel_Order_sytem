@@ -59,3 +59,7 @@ dist-ssr/
 
 # Claude local memory store (do not commit)
 memory/
+
+# Local security-testing artifacts (raw tool output + harness contain TEST creds/tokens — never commit)
+security-testing/scans/
+security-testing/run-kali-suite.sh
