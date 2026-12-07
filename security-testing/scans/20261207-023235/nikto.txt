@@ -1,0 +1,5 @@
+- Nikto v2.6.1/
++ Target Host: 127.0.0.1
++ Target Port: 5000
++ GET /: Uncommon header(s) 'x-request-id' found, with contents: 86d911b5-bdbe-49b1-876b-d3e8f8942b42.
++ GET /: Uncommon header(s) 'origin-agent-cluster' found, with contents: \?1.

@@ -1,0 +1,120 @@
+
+Report Summary
+
+┌───────────────────┬──────┬─────────────────┐
+│      Target       │ Type │ Vulnerabilities │
+├───────────────────┼──────┼─────────────────┤
+│ package-lock.json │ npm  │       26        │
+└───────────────────┴──────┴─────────────────┘
+Legend:
+- '-': Not scanned
+- '0': Clean (no security findings detected)
+
+
+package-lock.json (npm)
+=======================
+Total: 26 (HIGH: 24, CRITICAL: 2)
+
+┌──────────────────┬─────────────────┬──────────┬────────┬───────────────────┬──────────────────────────────┬──────────────────────────────────────────────────────────────┐
+│     Library      │  Vulnerability  │ Severity │ Status │ Installed Version │        Fixed Version         │                            Title                             │
+├──────────────────┼─────────────────┼──────────┼────────┼───────────────────┼──────────────────────────────┼──────────────────────────────────────────────────────────────┤
+│ axios            │ CVE-2026-101898 │ HIGH     │ fixed  │ 1.16.1            │ 1.20.0                       │ axios: axios: Security control bypass via unapplied HTTP/2   │
+│                  │                 │          │        │                   │                              │ proxy and DNS settings...                                    │
+│                  │                 │          │        │                   │                              │ https://avd.aquasec.com/nvd/cve-2026-101898                  │
+│                  ├─────────────────┤          │        │                   │                              ├──────────────────────────────────────────────────────────────┤
+│                  │ CVE-2026-101901 │          │        │                   │                              │ axios: Axios: Denial of Service via unhandled error in       │
+│                  │                 │          │        │                   │                              │ HTTP/2 session initialization...                             │
+│                  │                 │          │        │                   │                              │ https://avd.aquasec.com/nvd/cve-2026-101901                  │
+│                  ├─────────────────┤          │        │                   │                              ├──────────────────────────────────────────────────────────────┤
+│                  │ CVE-2026-101903 │          │        │                   │                              │ axios: Axios: Denial of Service via malformed data URLs      │
+│                  │                 │          │        │                   │                              │ https://avd.aquasec.com/nvd/cve-2026-101903                  │
+│                  ├─────────────────┤          │        │                   │                              ├──────────────────────────────────────────────────────────────┤
+│                  │ CVE-2026-101905 │          │        │                   │                              │ axios: axios: Request socket hijacking via inherited         │
+│                  │                 │          │        │                   │                              │ createConnection property                                    │
+│                  │                 │          │        │                   │                              │ https://avd.aquasec.com/nvd/cve-2026-101905                  │
+│                  ├─────────────────┤          │        │                   │                              ├──────────────────────────────────────────────────────────────┤
+│                  │ CVE-2026-101906 │          │        │                   │                              │ axios: axios: Denial of Service via crafted redirect         │
+│                  │                 │          │        │                   │                              │ hostname                                                     │
+│                  │                 │          │        │                   │                              │ https://avd.aquasec.com/nvd/cve-2026-101906                  │
+│                  ├─────────────────┤          │        │                   ├──────────────────────────────┼──────────────────────────────────────────────────────────────┤
+│                  │ CVE-2026-101909 │          │        │                   │ 0.34.0, 1.20.0               │ axios: axios: Denial of Service via prototype pollution      │
+│                  │                 │          │        │                   │                              │ gadget in form serialization...                              │
+│                  │                 │          │        │                   │                              │ https://avd.aquasec.com/nvd/cve-2026-101909                  │
+│                  ├─────────────────┤          │        │                   ├──────────────────────────────┼──────────────────────────────────────────────────────────────┤
+│                  │ CVE-2026-67320  │          │        │                   │ 0.33.0, 1.18.0               │ axios: axios: Information disclosure via Prototype Pollution │
+│                  │                 │          │        │                   │                              │ in Node HTTP adapter                                         │
+│                  │                 │          │        │                   │                              │ https://avd.aquasec.com/nvd/cve-2026-67320                   │
+├──────────────────┼─────────────────┤          │        ├───────────────────┼──────────────────────────────┼──────────────────────────────────────────────────────────────┤
+│ dompurify        │ CVE-2026-144292 │          │        │ 3.4.5             │ 3.5.0                        │ DOMPurify is a DOM-only cross-site scripting sanitizer for   │
+│                  │                 │          │        │                   │                              │ HTML, MathM ...                                              │
+│                  │                 │          │        │                   │                              │ https://avd.aquasec.com/nvd/cve-2026-144292                  │
+├──────────────────┼─────────────────┤          │        ├───────────────────┼──────────────────────────────┼──────────────────────────────────────────────────────────────┤
+│ follow-redirects │ CVE-2026-111755 │          │        │ 1.16.0            │ 1.16.1                       │ follow-redirects: follow-redirects: Information disclosure   │
+│                  │                 │          │        │                   │                              │ via improper regular expression escaping in sensitive        │
+│                  │                 │          │        │                   │                              │ header...                                                    │
+│                  │                 │          │        │                   │                              │ https://avd.aquasec.com/nvd/cve-2026-111755                  │
+│                  ├─────────────────┤          │        │                   │                              ├──────────────────────────────────────────────────────────────┤
+│                  │ CVE-2026-111756 │          │        │                   │                              │ follow-redirects: follow-redirects: Information disclosure   │
+│                  │                 │          │        │                   │                              │ via array-formatted headers during cross-origin redirects    │
+│                  │                 │          │        │                   │                              │ https://avd.aquasec.com/nvd/cve-2026-111756                  │
+│                  ├─────────────────┤          │        │                   ├──────────────────────────────┼──────────────────────────────────────────────────────────────┤
+│                  │ CVE-2026-116689 │          │        │                   │ 1.16.2                       │ follow-redirects: follow-redirects: Information disclosure   │
+│                  │                 │          │        │                   │                              │ via cross-origin redirects                                   │
+│                  │                 │          │        │                   │                              │ https://avd.aquasec.com/nvd/cve-2026-116689                  │
+├──────────────────┼─────────────────┤          │        ├───────────────────┼──────────────────────────────┼──────────────────────────────────────────────────────────────┤
+│ form-data        │ CVE-2026-12143  │          │        │ 4.0.5             │ 2.5.6, 3.0.5, 4.0.6          │ form-data: form-data: Form field override via CRLF injection │
+│                  │                 │          │        │                   │                              │ https://avd.aquasec.com/nvd/cve-2026-12143                   │
+├──────────────────┼─────────────────┼──────────┤        ├───────────────────┼──────────────────────────────┼──────────────────────────────────────────────────────────────┤
+│ jspdf            │ CVE-2025-68428  │ CRITICAL │        │ 3.0.4             │ 4.0.0                        │ jspdf: jsPDF Local File Inclusion/Path Traversal             │
+│                  │                 │          │        │                   │                              │ vulnerability                                                │
+│                  │                 │          │        │                   │                              │ https://avd.aquasec.com/nvd/cve-2025-68428                   │
+│                  ├─────────────────┤          │        │                   ├──────────────────────────────┼──────────────────────────────────────────────────────────────┤
+│                  │ CVE-2026-31938  │          │        │                   │ 4.2.1                        │ jspdf: jsPDF: Cross site scripting via unsanitized output    │
+│                  │                 │          │        │                   │                              │ options                                                      │
+│                  │                 │          │        │                   │                              │ https://avd.aquasec.com/nvd/cve-2026-31938                   │
+│                  ├─────────────────┼──────────┤        │                   ├──────────────────────────────┼──────────────────────────────────────────────────────────────┤
+│                  │ CVE-2026-24133  │ HIGH     │        │                   │ 4.1.0                        │ jsPDF: jsPDF: Denial of Service due to excessive memory      │
+│                  │                 │          │        │                   │                              │ allocation from crafted...                                   │
+│                  │                 │          │        │                   │                              │ https://avd.aquasec.com/nvd/cve-2026-24133                   │
+│                  ├─────────────────┤          │        │                   │                              ├──────────────────────────────────────────────────────────────┤
+│                  │ CVE-2026-24737  │          │        │                   │                              │ jsPDF: jsPDF: Arbitrary code execution via unsanitized input │
+│                  │                 │          │        │                   │                              │ in Acroform module                                           │
+│                  │                 │          │        │                   │                              │ https://avd.aquasec.com/nvd/cve-2026-24737                   │
+│                  ├─────────────────┤          │        │                   ├──────────────────────────────┼──────────────────────────────────────────────────────────────┤
+│                  │ CVE-2026-25535  │          │        │                   │ 4.2.0                        │ jsPDF: denial of service via malicious GIF dimensions        │
+│                  │                 │          │        │                   │                              │ https://avd.aquasec.com/nvd/cve-2026-25535                   │
+│                  ├─────────────────┤          │        │                   │                              ├──────────────────────────────────────────────────────────────┤
+│                  │ CVE-2026-25755  │          │        │                   │                              │ jsPDF: PDF object injection via unsanitized input in addJS   │
+│                  │                 │          │        │                   │                              │ method                                                       │
+│                  │                 │          │        │                   │                              │ https://avd.aquasec.com/nvd/cve-2026-25755                   │
+│                  ├─────────────────┤          │        │                   │                              ├──────────────────────────────────────────────────────────────┤
+│                  │ CVE-2026-25940  │          │        │                   │                              │ jsPDF: PDF injection in AcroForm module allows arbitrary     │
+│                  │                 │          │        │                   │                              │ JavaScript execution (RadioButton children)...               │
+│                  │                 │          │        │                   │                              │ https://avd.aquasec.com/nvd/cve-2026-25940                   │
+│                  ├─────────────────┤          │        │                   ├──────────────────────────────┼──────────────────────────────────────────────────────────────┤
+│                  │ CVE-2026-31898  │          │        │                   │ 4.2.1                        │ jspdf: jsPDF: Arbitrary code execution via unsanitized input │
+│                  │                 │          │        │                   │                              │ in createAnnotation method                                   │
+│                  │                 │          │        │                   │                              │ https://avd.aquasec.com/nvd/cve-2026-31898                   │
+├──────────────────┼─────────────────┤          │        ├───────────────────┼──────────────────────────────┼──────────────────────────────────────────────────────────────┤
+│ react-router     │ CVE-2026-139998 │          │        │ 6.30.3            │ 7.18.3, 8.3.1                │ React Router: Polynomial-time ReDoS in matchPath and         │
+│                  │                 │          │        │                   │                              │ matchRoutes trailing-slash handling                          │
+│                  │                 │          │        │                   │                              │ https://avd.aquasec.com/nvd/cve-2026-139998                  │
+├──────────────────┼─────────────────┤          │        ├───────────────────┼──────────────────────────────┼──────────────────────────────────────────────────────────────┤
+│ socket.io-parser │ CVE-2026-69185  │          │        │ 4.2.6             │ 4.2.7, 3.4.5, 3.3.6          │ socket.io-parser: Socket.IO: Denial of Service via memory    │
+│                  │                 │          │        │                   │                              │ exhaustion from crafted packets                              │
+│                  │                 │          │        │                   │                              │ https://avd.aquasec.com/nvd/cve-2026-69185                   │
+├──────────────────┼─────────────────┤          │        ├───────────────────┼──────────────────────────────┼──────────────────────────────────────────────────────────────┤
+│ ws               │ CVE-2026-140009 │          │        │ 8.20.1            │ 5.2.8, 6.2.7, 7.5.14, 8.23.0 │ ws is an open source WebSocket client and server for         │
+│                  │                 │          │        │                   │                              │ Node.js. Prior...                                            │
+│                  │                 │          │        │                   │                              │ https://avd.aquasec.com/nvd/cve-2026-140009                  │
+│                  ├─────────────────┤          │        │                   ├──────────────────────────────┼──────────────────────────────────────────────────────────────┤
+│                  │ CVE-2026-48779  │          │        │                   │ 5.2.5, 6.2.4, 7.5.11, 8.21.0 │ ws: ws: Denial of Service via memory exhaustion from small   │
+│                  │                 │          │        │                   │                              │ WebSocket fragments...                                       │
+│                  │                 │          │        │                   │                              │ https://avd.aquasec.com/nvd/cve-2026-48779                   │
+├──────────────────┼─────────────────┤          │        ├───────────────────┼──────────────────────────────┼──────────────────────────────────────────────────────────────┤
+│ xlsx             │ CVE-2023-30533  │          │        │ 0.18.5            │ 0.19.3                       │ Prototype Pollution in sheetJS                               │
+│                  │                 │          │        │                   │                              │ https://avd.aquasec.com/nvd/cve-2023-30533                   │
+│                  ├─────────────────┤          │        │                   ├──────────────────────────────┼──────────────────────────────────────────────────────────────┤
+│                  │ CVE-2024-22363  │          │        │                   │ 0.20.2                       │ SheetJS Regular Expression Denial of Service (ReDoS)         │
+│                  │                 │          │        │                   │                              │ https://avd.aquasec.com/nvd/cve-2024-22363                   │
+└──────────────────┴─────────────────┴──────────┴────────┴───────────────────┴──────────────────────────────┴──────────────────────────────────────────────────────────────┘

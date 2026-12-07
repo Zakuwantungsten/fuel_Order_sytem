@@ -1,0 +1,16 @@
+setg RHOSTS 127.0.0.1
+setg RPORT 5000
+setg SSL false
+setg UserAgent Mozilla/5.0 (X11; Linux x86_64) Chrome/131.0 Safari/537.36
+use auxiliary/scanner/http/http_version
+run
+use auxiliary/scanner/http/options
+run
+use auxiliary/scanner/http/http_header
+run
+use auxiliary/scanner/http/dir_scanner
+set DICTIONARY /usr/share/wordlists/dirb/common.txt
+run
+use auxiliary/scanner/http/robots_txt
+run
+exit

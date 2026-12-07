@@ -1,0 +1,58 @@
+[*] Processing /run/media/zakuwantungsten/New Volume1/Fuel_Order/security-testing/scans/20261207-023235/msf.rc for ERB directives.
+resource (/run/media/zakuwantungsten/New Volume1/Fuel_Order/security-testing/scans/20261207-023235/msf.rc)> setg RHOSTS 127.0.0.1
+RHOSTS => 127.0.0.1
+resource (/run/media/zakuwantungsten/New Volume1/Fuel_Order/security-testing/scans/20261207-023235/msf.rc)> setg RPORT 5000
+RPORT => 5000
+resource (/run/media/zakuwantungsten/New Volume1/Fuel_Order/security-testing/scans/20261207-023235/msf.rc)> setg SSL false
+[!] Changing the SSL option's value may require changing RPORT!
+SSL => false
+resource (/run/media/zakuwantungsten/New Volume1/Fuel_Order/security-testing/scans/20261207-023235/msf.rc)> setg UserAgent Mozilla/5.0 (X11; Linux x86_64) Chrome/131.0 Safari/537.36
+UserAgent => Mozilla/5.0 (X11; Linux x86_64) Chrome/131.0 Safari/537.36
+resource (/run/media/zakuwantungsten/New Volume1/Fuel_Order/security-testing/scans/20261207-023235/msf.rc)> use auxiliary/scanner/http/http_version
+resource (/run/media/zakuwantungsten/New Volume1/Fuel_Order/security-testing/scans/20261207-023235/msf.rc)> run
+[+] 127.0.0.1:5000  ( 403-Forbidden )
+[*] Scanned 1 of 1 hosts (100% complete)
+[*] Auxiliary module execution completed
+resource (/run/media/zakuwantungsten/New Volume1/Fuel_Order/security-testing/scans/20261207-023235/msf.rc)> use auxiliary/scanner/http/options
+resource (/run/media/zakuwantungsten/New Volume1/Fuel_Order/security-testing/scans/20261207-023235/msf.rc)> run
+[*] Scanned 1 of 1 hosts (100% complete)
+[*] Auxiliary module execution completed
+resource (/run/media/zakuwantungsten/New Volume1/Fuel_Order/security-testing/scans/20261207-023235/msf.rc)> use auxiliary/scanner/http/http_header
+resource (/run/media/zakuwantungsten/New Volume1/Fuel_Order/security-testing/scans/20261207-023235/msf.rc)> run
+[+] 127.0.0.1:5000       : ACCESS-CONTROL-ALLOW-CREDENTIALS: true
+[+] 127.0.0.1:5000       : CACHE-CONTROL: no-store, no-cache, must-revalidate, proxy-revalidate
+[+] 127.0.0.1:5000       : CONTENT-SECURITY-POLICY: default-src 'none';script-src 'none';style-src 'none';img-src 'none';connect-src 'self';frame-ancestors 'none';form-action 'self';base-uri 'self';upgrade-insecure-requests;font-src 'self' https: data:;object-src 'none';script-src-attr 'none'
+[+] 127.0.0.1:5000       : CONTENT-TYPE: application/json; charset=utf-8
+[+] 127.0.0.1:5000       : CROSS-ORIGIN-OPENER-POLICY: same-origin
+[+] 127.0.0.1:5000       : CROSS-ORIGIN-RESOURCE-POLICY: same-origin
+[+] 127.0.0.1:5000       : KEEP-ALIVE: timeout=5
+[+] 127.0.0.1:5000       : ORIGIN-AGENT-CLUSTER: ?1
+[+] 127.0.0.1:5000       : PERMISSIONS-POLICY: accelerometer=(), autoplay=(), camera=(), display-capture=(), encrypted-media=(), fullscreen=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), midi=(), payment=(), picture-in-picture=(), usb=(), interest-cohort=()
+[+] 127.0.0.1:5000       : REFERRER-POLICY: strict-origin-when-cross-origin
+[+] 127.0.0.1:5000       : STRICT-TRANSPORT-SECURITY: max-age=31536000; includeSubDomains; preload
+[+] 127.0.0.1:5000       : X-CONTENT-TYPE-OPTIONS: nosniff
+[+] 127.0.0.1:5000       : X-DNS-PREFETCH-CONTROL: off
+[+] 127.0.0.1:5000       : X-DOWNLOAD-OPTIONS: noopen
+[+] 127.0.0.1:5000       : X-FRAME-OPTIONS: DENY
+[+] 127.0.0.1:5000       : X-PERMITTED-CROSS-DOMAIN-POLICIES: none
+[+] 127.0.0.1:5000       : X-XSS-PROTECTION: 0
+[+] 127.0.0.1:5000       : X-REQUEST-ID: e152286d-8e28-40c5-b163-a6a46ad3a479
+[+] 127.0.0.1:5000       : detected 18 headers
+[*] Scanned 1 of 1 hosts (100% complete)
+[*] Auxiliary module execution completed
+resource (/run/media/zakuwantungsten/New Volume1/Fuel_Order/security-testing/scans/20261207-023235/msf.rc)> use auxiliary/scanner/http/dir_scanner
+resource (/run/media/zakuwantungsten/New Volume1/Fuel_Order/security-testing/scans/20261207-023235/msf.rc)> set DICTIONARY /usr/share/wordlists/dirb/common.txt
+DICTIONARY => /usr/share/wordlists/dirb/common.txt
+resource (/run/media/zakuwantungsten/New Volume1/Fuel_Order/security-testing/scans/20261207-023235/msf.rc)> run
+[*] Detecting error code
+[*] Using code '403' as not found for 127.0.0.1
+[+] Found http://127.0.0.1:5000/Documents and Settings/ 400 (127.0.0.1)
+[+] Found http://127.0.0.1:5000/Program Files/ 400 (127.0.0.1)
+[+] Found http://127.0.0.1:5000/reports list/ 400 (127.0.0.1)
+[*] Scanned 1 of 1 hosts (100% complete)
+[*] Auxiliary module execution completed
+resource (/run/media/zakuwantungsten/New Volume1/Fuel_Order/security-testing/scans/20261207-023235/msf.rc)> use auxiliary/scanner/http/robots_txt
+resource (/run/media/zakuwantungsten/New Volume1/Fuel_Order/security-testing/scans/20261207-023235/msf.rc)> run
+[*] Scanned 1 of 1 hosts (100% complete)
+[*] Auxiliary module execution completed
+resource (/run/media/zakuwantungsten/New Volume1/Fuel_Order/security-testing/scans/20261207-023235/msf.rc)> exit

@@ -1,0 +1,7 @@
+Hydra v9.7 (c) 2023 by van Hauser/THC & David Maciejak - Please do not use in military or secret service organizations, or for illegal purposes (this is non-binding, these *** ignore laws and ethics anyway).
+
+Hydra (https://github.com/vanhauser-thc/thc-hydra) starting at 2026-12-07 02:38:42
+[INFORMATION] escape sequence \: detected in module option, no parameter verification is performed.
+[DATA] max 5 tasks per 1 server, overall 5 tasks, 5 login tries (l:1/p:5), ~1 try per task
+[DATA] attacking http-post-form://127.0.0.1:5000/api/v1/auth/login:{"username"\:"^USER^"\,"password"\:"^PASS^"}:Invalid:H=Content-Type\: application/json:H=X-Forwarded-Proto\: https:H=User-Agent\: Mozilla/5.0 (X11; Linux x86_64) Chrome/131.0 Safari/537.36
+[ERROR] optional parameters must have the format X=value: Invalid:H=Content-Type\: application/json:H=X-Forwarded-Proto\: https

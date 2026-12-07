@@ -1,0 +1,4 @@
+wpscan     : target is not WordPress (custom Node/Express).
+testssl.sh : TLS is terminated at the edge (Cloudflare/nginx) in prod; local target is plain HTTP.
+droopescan : not Drupal/Joomla.
+sqlmap     : ran, but DB is MongoDB — SQLi is structurally N/A; see sqlmap.txt.

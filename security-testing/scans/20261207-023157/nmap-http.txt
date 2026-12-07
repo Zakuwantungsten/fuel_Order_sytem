@@ -1,0 +1,73 @@
+Starting Nmap 7.991 ( https://nmap.org ) at 2026-12-07 02:32 -0500
+Nmap scan report for localhost (127.0.0.1)
+Host is up (0.00029s latency).
+
+PORT     STATE SERVICE VERSION
+5000/tcp open  upnp?
+| fingerprint-strings: 
+|   GetRequest: 
+|     HTTP/1.1 403 Forbidden
+|     Content-Security-Policy: default-src 'none';script-src 'none';style-src 'none';img-src 'none';connect-src 'self';frame-ancestors 'none';form-action 'self';base-uri 'self';upgrade-insecure-requests;font-src 'self' https: data:;object-src 'none';script-src-attr 'none'
+|     Cross-Origin-Opener-Policy: same-origin
+|     Cross-Origin-Resource-Policy: same-origin
+|     Origin-Agent-Cluster: ?1
+|     Referrer-Policy: strict-origin-when-cross-origin
+|     Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
+|     X-Content-Type-Options: nosniff
+|     X-DNS-Prefetch-Control: off
+|     X-Download-Options: noopen
+|     X-Frame-Options: DENY
+|     X-Permitted-Cross-Domain-Policies: none
+|     X-XSS-Protection: 0
+|     Permissions-Policy: accelerometer=(), autoplay=(), camera=(), display-capture=(), encrypted-media=(), fullscreen=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), midi=(), payment=(),
+|   RTSPRequest: 
+|     HTTP/1.1 200 OK
+|     Content-Security-Policy: default-src 'none';script-src 'none';style-src 'none';img-src 'none';connect-src 'self';frame-ancestors 'none';form-action 'self';base-uri 'self';upgrade-insecure-requests;font-src 'self' https: data:;object-src 'none';script-src-attr 'none'
+|     Cross-Origin-Opener-Policy: same-origin
+|     Cross-Origin-Resource-Policy: same-origin
+|     Origin-Agent-Cluster: ?1
+|     Referrer-Policy: strict-origin-when-cross-origin
+|     Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
+|     X-Content-Type-Options: nosniff
+|     X-DNS-Prefetch-Control: off
+|     X-Download-Options: noopen
+|     X-Frame-Options: DENY
+|     X-Permitted-Cross-Domain-Policies: none
+|     X-XSS-Protection: 0
+|_    Permissions-Policy: accelerometer=(), autoplay=(), camera=(), display-capture=(), encrypted-media=(), fullscreen=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), midi=(), payment=(), picture
+1 service unrecognized despite returning data. If you know the service/version, please submit the following fingerprint at https://nmap.org/cgi-bin/submit.cgi?new-service :
+SF-Port5000-TCP:V=7.991%I=7%D=12/7%Time=6B1660FF%P=x86_64-pc-linux-gnu%r(G
+SF:etRequest,569,"HTTP/1\.1\x20403\x20Forbidden\r\nContent-Security-Policy
+SF::\x20default-src\x20'none';script-src\x20'none';style-src\x20'none';img
+SF:-src\x20'none';connect-src\x20'self';frame-ancestors\x20'none';form-act
+SF:ion\x20'self';base-uri\x20'self';upgrade-insecure-requests;font-src\x20
+SF:'self'\x20https:\x20data:;object-src\x20'none';script-src-attr\x20'none
+SF:'\r\nCross-Origin-Opener-Policy:\x20same-origin\r\nCross-Origin-Resourc
+SF:e-Policy:\x20same-origin\r\nOrigin-Agent-Cluster:\x20\?1\r\nReferrer-Po
+SF:licy:\x20strict-origin-when-cross-origin\r\nStrict-Transport-Security:\
+SF:x20max-age=31536000;\x20includeSubDomains;\x20preload\r\nX-Content-Type
+SF:-Options:\x20nosniff\r\nX-DNS-Prefetch-Control:\x20off\r\nX-Download-Op
+SF:tions:\x20noopen\r\nX-Frame-Options:\x20DENY\r\nX-Permitted-Cross-Domai
+SF:n-Policies:\x20none\r\nX-XSS-Protection:\x200\r\nPermissions-Policy:\x2
+SF:0accelerometer=\(\),\x20autoplay=\(\),\x20camera=\(\),\x20display-captu
+SF:re=\(\),\x20encrypted-media=\(\),\x20fullscreen=\(\),\x20geolocation=\(
+SF:\),\x20gyroscope=\(\),\x20magnetometer=\(\),\x20microphone=\(\),\x20mid
+SF:i=\(\),\x20payment=\(\),\x20")%r(RTSPRequest,4B0,"HTTP/1\.1\x20200\x20O
+SF:K\r\nContent-Security-Policy:\x20default-src\x20'none';script-src\x20'n
+SF:one';style-src\x20'none';img-src\x20'none';connect-src\x20'self';frame-
+SF:ancestors\x20'none';form-action\x20'self';base-uri\x20'self';upgrade-in
+SF:secure-requests;font-src\x20'self'\x20https:\x20data:;object-src\x20'no
+SF:ne';script-src-attr\x20'none'\r\nCross-Origin-Opener-Policy:\x20same-or
+SF:igin\r\nCross-Origin-Resource-Policy:\x20same-origin\r\nOrigin-Agent-Cl
+SF:uster:\x20\?1\r\nReferrer-Policy:\x20strict-origin-when-cross-origin\r\
+SF:nStrict-Transport-Security:\x20max-age=31536000;\x20includeSubDomains;\
+SF:x20preload\r\nX-Content-Type-Options:\x20nosniff\r\nX-DNS-Prefetch-Cont
+SF:rol:\x20off\r\nX-Download-Options:\x20noopen\r\nX-Frame-Options:\x20DEN
+SF:Y\r\nX-Permitted-Cross-Domain-Policies:\x20none\r\nX-XSS-Protection:\x2
+SF:00\r\nPermissions-Policy:\x20accelerometer=\(\),\x20autoplay=\(\),\x20c
+SF:amera=\(\),\x20display-capture=\(\),\x20encrypted-media=\(\),\x20fullsc
+SF:reen=\(\),\x20geolocation=\(\),\x20gyroscope=\(\),\x20magnetometer=\(\)
+SF:,\x20microphone=\(\),\x20midi=\(\),\x20payment=\(\),\x20picture");
+
+Service detection performed. Please report any incorrect results at https://nmap.org/submit/ .
+Nmap done: 1 IP address (1 host up) scanned in 11.93 seconds

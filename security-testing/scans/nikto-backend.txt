@@ -1,0 +1,6 @@
+- Nikto v2.6.1/
++ Target Host: 127.0.0.1
++ Target Port: 5000
++ GET /: Uncommon header(s) 'origin-agent-cluster' found, with contents: \?1.
++ GET /: Uncommon header(s) 'x-request-id' found, with contents: 7468888f-01cc-48f1-9b89-88d79c39a69b.
++ GET /: Suggested security header missing: permissions-policy. See: https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Permissions-Policy: 
