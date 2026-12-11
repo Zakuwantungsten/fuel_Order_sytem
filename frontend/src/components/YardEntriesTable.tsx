@@ -4,7 +4,7 @@
  * to Queued (Q1…) before Active. Tanga/Dar tab forms keep their own yard
  * candidate fetch — this component is LPODetailForm-only.
  */
-import { useState, useCallback, useEffect, useImperativeHandle, forwardRef, useRef } from 'react';
+import { useState, useCallback, useEffect, useImperativeHandle, forwardRef, useRef, type CSSProperties } from 'react';
 import { Plus, Trash2, Loader2, Search, Eye, CheckCircle, UserPlus } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { configAPI, fuelRecordsAPI, lpoDocumentsAPI } from '../services/api';
@@ -27,6 +27,15 @@ import { NETWORK_RECOVERED_EVENT } from '../services/networkSignals';
 import { LookupWaitHint } from './LookupWaitHint';
 import { formatTruckNumber } from '../utils/dataCleanup';
 import ConfirmModal from './SuperAdmin/ConfirmModal';
+import {
+  CheckpointProgressPill,
+  CheckpointColumnPicker,
+  CheckpointLegend,
+  JourneyHoverCard,
+  useYardCheckpointColumns,
+  getCheckpoint,
+  checkpointLiters,
+} from './YardCheckpointProgress';
 
 // ── Types exposed to the parent (LPODetailForm) ─────────────────────────────
 
@@ -106,6 +115,35 @@ const makeEmptyRow = (): RowState => ({
   selectedJourneyIndex: -1,
 });
 
+/**
+ * Content-fit input width: grows with the value (in `ch`) between min and max,
+ * so short columns (rate, liters) stay compact and spare room flows to
+ * Status / Context. The table uses auto layout with no min width — no
+ * horizontal scrolling at normal desktop widths.
+ */
+function fitWidth(value: string | number | null | undefined, minCh: number, maxCh: number): CSSProperties {
+  const len = value == null ? 0 : String(value).length;
+  const ch = Math.min(maxCh, Math.max(minCh, len + 1));
+  return { width: `calc(${ch}ch + 18px)` };
+}
+
+/** Scoped to this table so other LPO stations keep their existing look. */
+const YARD_TABLE_CSS = `
+.lpo-rd .yard-tbl{table-layout:auto;min-width:0;}
+.lpo-rd .yard-tbl .lpo-th{padding:9px 6px;font-size:10px;}
+.lpo-rd .yard-tbl .lpo-row td{padding:7px 6px;}
+.lpo-rd .yard-tbl .lpo-th:first-child,.lpo-rd .yard-tbl .lpo-row td:first-child{padding-left:12px;}
+.lpo-rd .yard-tbl .lpo-th:last-child,.lpo-rd .yard-tbl .lpo-row td:last-child{padding-right:12px;}
+.lpo-rd .yard-tbl .cell-input{height:32px;padding:0 8px;font-size:12.5px;text-overflow:ellipsis;}
+.lpo-rd .yard-tbl .cell-input.mono{font-size:12px;}
+.lpo-rd .yard-tbl .cell-input.fit{width:auto;}
+.lpo-rd .yard-tbl .ctx-input{min-width:11ch;}
+.lpo-rd .yard-tbl input[type=number]{-moz-appearance:textfield;appearance:textfield;}
+.lpo-rd .yard-tbl input[type=number]::-webkit-inner-spin-button,
+.lpo-rd .yard-tbl input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0;}
+.lpo-rd .yard-tbl .amount-cell{font-size:12.5px;white-space:nowrap;}
+`;
+
 function fmt(n: number) {
   return new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(n);
 }
@@ -168,6 +206,10 @@ const YardEntriesTable = forwardRef<YardEntriesTableHandle, Props>(({
   useEffect(() => { yardNav.flushPendingFocus(); }, [entries.length]);
 
   const accent = yard === 'darYard' ? '#16a34a' : '#1d6fc9';
+  const yardLabel = yard === 'darYard' ? 'Dar Yard' : 'Tanga Yard';
+  // Checkpoint litres the operator pinned as extra read-only columns (per yard).
+  const [pinnedCols, setPinnedCols] = useYardCheckpointColumns(yard);
+  const pinnedDefs = pinnedCols.map(getCheckpoint).filter((c): c is NonNullable<typeof c> => !!c);
   const [priorLpos, setPriorLpos] = useState<Record<number, PriorYardLpo | null>>({});
 
   useEffect(() => {
@@ -722,7 +764,6 @@ const YardEntriesTable = forwardRef<YardEntriesTableHandle, Props>(({
     if (row.warningType === 'no_active_record') return { text: 'No journey', tone: 'warn' };
     if (row.warningType === 'not_found') return { text: 'Not found', tone: 'warn' };
     if (row.fetched && row.fuelRecord) {
-      if (row.linked) return { text: 'Linked', tone: 'link' };
       if (row.selectedJourneyType === 'active') {
         const trimmedDo = doNo && doNo.length > 10 ? `${doNo.slice(0, 10)}…` : doNo;
         return { text: trimmedDo || 'Ready', tone: 'ok' };
@@ -750,35 +791,49 @@ const YardEntriesTable = forwardRef<YardEntriesTableHandle, Props>(({
     return (
       <div className="flex items-center gap-1 flex-wrap min-w-0">
         {row.allJourneys.active && (
-          <button
-            type="button"
-            onClick={() => handleJourneySelect(idx, 'active')}
-            disabled={disabled}
-            className={`${pad} rounded font-semibold transition-colors shrink-0 ${
-              row.selectedJourneyType === 'active'
-                ? 'bg-green-500 text-white'
-                : 'bg-gray-200 dark:bg-gray-600 text-gray-700 dark:text-gray-300'
-            }`}
-            title={row.allJourneys.active.goingDo || 'Active journey'}
+          <JourneyHoverCard
+            record={row.allJourneys.active}
+            truckNo={entries[idx]?.truckNo}
+            statusLabel="Active"
+            onOpenRecord={openRecordFor(row.allJourneys.active, entries[idx]?.truckNo)}
           >
-            Active
-          </button>
+            <button
+              type="button"
+              onClick={() => handleJourneySelect(idx, 'active')}
+              disabled={disabled}
+              className={`${pad} rounded font-semibold transition-colors shrink-0 ${
+                row.selectedJourneyType === 'active'
+                  ? 'bg-green-500 text-white'
+                  : 'bg-gray-200 dark:bg-gray-600 text-gray-700 dark:text-gray-300'
+              }`}
+              aria-label={`Active journey ${row.allJourneys.active.goingDo || ''}`.trim()}
+            >
+              Active
+            </button>
+          </JourneyHoverCard>
         )}
         {row.allJourneys.queued.map((qJ, qIdx) => (
-          <button
+          <JourneyHoverCard
             key={fuelRecordIdOf(qJ) || qIdx}
-            type="button"
-            onClick={() => handleJourneySelect(idx, 'queued', qIdx)}
-            disabled={disabled}
-            className={`${pad} rounded font-semibold transition-colors shrink-0 ${
-              row.selectedJourneyType === 'queued' && row.selectedJourneyIndex === qIdx
-                ? 'bg-blue-500 text-white'
-                : 'bg-gray-200 dark:bg-gray-600 text-gray-700 dark:text-gray-300'
-            }`}
-            title={qJ.goingDo || `Queued #${qJ.queueOrder || qIdx + 1}`}
+            record={qJ}
+            truckNo={entries[idx]?.truckNo}
+            statusLabel={`Queued #${qJ.queueOrder || qIdx + 1}`}
+            onOpenRecord={openRecordFor(qJ, entries[idx]?.truckNo)}
           >
-            Q{qJ.queueOrder || qIdx + 1}
-          </button>
+            <button
+              type="button"
+              onClick={() => handleJourneySelect(idx, 'queued', qIdx)}
+              disabled={disabled}
+              className={`${pad} rounded font-semibold transition-colors shrink-0 ${
+                row.selectedJourneyType === 'queued' && row.selectedJourneyIndex === qIdx
+                  ? 'bg-blue-500 text-white'
+                  : 'bg-gray-200 dark:bg-gray-600 text-gray-700 dark:text-gray-300'
+              }`}
+              aria-label={`Queued journey ${qJ.queueOrder || qIdx + 1} ${qJ.goingDo || ''}`.trim()}
+            >
+              Q{qJ.queueOrder || qIdx + 1}
+            </button>
+          </JourneyHoverCard>
         ))}
         <span className={`text-[10px] font-semibold truncate ${toneClass}`} title={row.warningType === 'connection' ? row.warningMessage : st.text}>{st.text}</span>
         {row.autoFetching && <LookupWaitHint active />}
@@ -829,29 +884,58 @@ const YardEntriesTable = forwardRef<YardEntriesTableHandle, Props>(({
     );
   };
 
-  /** Fuel / Link column: balance + yard liters + link checkbox on one row. */
+  /** Handler that opens the inspect modal for a journey, or undefined if it has no id. */
+  const openRecordFor = (record: FuelRecord | null, truckNo?: string) => {
+    const id = record ? fuelRecordIdOf(record) : undefined;
+    return id ? () => setInspectModal({ isOpen: true, fuelRecordId: id, truckNumber: truckNo }) : undefined;
+  };
+
+  /** Progress column: checkpoint fuel on the truck's ACTIVE journey (not the selected Q chip). */
+  const renderProgressPill = (row: RowState, truckNo: string) => (
+    <CheckpointProgressPill
+      record={row.allJourneys.active}
+      truckNo={truckNo}
+      onOpenRecord={openRecordFor(row.allJourneys.active, truckNo)}
+    />
+  );
+
+  /**
+   * Fuel / Link column: a toggle that links the entry (writes Disp to the fuel record's yard column).
+   */
   const renderFuelLinkCell = (idx: number, row: RowState) => {
     const showFuel = row.fetched && !!row.fuelRecord && !row.warningType;
     if (!showFuel) {
       return <span className="text-[12px] text-[#cbd5e1]">—</span>;
     }
+    const yardLts = row.alreadyDispensed || 0;
     return (
-      <div className="flex items-center gap-2 min-w-0 flex-wrap">
-        <div className="flex items-center gap-1 text-[11px] font-medium shrink-0" style={{ color: accent }} title={`Balance ${fmt(row.fuelRecord!.balance)}L · Yard column ${fmt(row.alreadyDispensed)}L`}>
-          <CheckCircle className="w-3 h-3 shrink-0" />
-          <span className="truncate">{fmt(row.fuelRecord!.balance)}/{fmt(row.alreadyDispensed)}</span>
-        </div>
-        <label className="flex items-center gap-1.5 cursor-pointer select-none shrink-0">
-          <input
-            type="checkbox"
-            checked={row.linked}
-            onChange={e => handleLinkToggle(idx, e.target.checked)}
-            disabled={disabled}
-            className="w-3.5 h-3.5 cursor-pointer shrink-0"
-            style={{ accentColor: accent }}
-          />
-          <span className="text-[11px] text-[#64748b] font-medium whitespace-nowrap">Link</span>
-        </label>
+      <div className="flex flex-col items-start gap-1 min-w-0">
+        {yardLts > 0 && (
+          <span
+            className="whitespace-nowrap text-[10px] font-semibold text-amber-700 dark:text-amber-400"
+            title={`Already on the ${yardLabel} column of this fuel record`}
+          >
+            Yard {fmt(yardLts)} L
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={() => handleLinkToggle(idx, !row.linked)}
+          disabled={disabled}
+          aria-pressed={row.linked}
+          title={row.linked
+            ? 'Linked — Disp liters will be written to this fuel record. Click to unlink.'
+            : 'Link this entry so Disp liters are written to the fuel record'}
+          className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[10.5px] font-semibold transition-colors disabled:opacity-50 ${
+            row.linked
+              ? 'text-white border-transparent'
+              : 'bg-white dark:bg-transparent border-[#d5dbe5] dark:border-gray-600 text-[#475569] dark:text-gray-300 hover:border-[#94a3b8]'
+          }`}
+          style={row.linked ? { background: accent } : undefined}
+        >
+          {row.linked ? <CheckCircle className="w-3 h-3" /> : <Plus className="w-3 h-3" />}
+          {row.linked ? 'Linked' : 'Link'}
+        </button>
       </div>
     );
   };
@@ -932,6 +1016,20 @@ const YardEntriesTable = forwardRef<YardEntriesTableHandle, Props>(({
               <div className="mb-2 p-1.5 rounded-md bg-white/70 dark:bg-gray-900/30 border border-gray-100 dark:border-gray-700">
                 <div className="text-[9px] uppercase tracking-wide text-gray-400 mb-1">Status</div>
                 {renderStatusCell(idx, row, entry.doNo, 'xs')}
+                {row.allJourneys.active && (
+                  <div className="mt-1.5 flex items-center gap-2 flex-wrap">
+                    <span className="text-[9px] uppercase tracking-wide text-gray-400">Progress</span>
+                    {renderProgressPill(row, entry.truckNo)}
+                    {pinnedDefs.map(c => {
+                      const v = checkpointLiters(row.allJourneys.active, c.key);
+                      return (
+                        <span key={c.key as string} className="text-[10px] text-gray-500 dark:text-gray-400">
+                          {c.short} <b className={v > 0 ? 'text-gray-800 dark:text-gray-100' : 'font-normal'}>{v > 0 ? fmt(v) : '—'}</b>
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* Fuel / link */}
@@ -1103,24 +1201,48 @@ const YardEntriesTable = forwardRef<YardEntriesTableHandle, Props>(({
         })}
       </div>
 
+      {/* ── Desktop toolbar: progress legend + pinned checkpoint columns ── */}
+      <div className="hidden md:flex items-center justify-between gap-3 px-3 py-2 border-b border-[#eef1f6] dark:border-[#1e293b]">
+        <CheckpointLegend />
+        <CheckpointColumnPicker selected={pinnedCols} onChange={setPinnedCols} yardLabel={yardLabel} />
+      </div>
+
       {/* ── Desktop table: flexible columns, no forced wide mins ── */}
       <div className="hidden md:block w-full overflow-x-auto">
-        <table className="lpo-table w-full" style={{ tableLayout: 'auto' }}>
+        <style>{YARD_TABLE_CSS}</style>
+        <table className="lpo-table yard-tbl w-full">
           <thead>
             <tr>
-              <th className="lpo-th w-8">#</th>
-              <th className="lpo-th" style={{ width: '11%' }}>Truck</th>
-              <th className="lpo-th" style={{ width: '8%' }}>DO</th>
-              <th className="lpo-th" style={{ width: '14%' }}>Status</th>
-              <th className="lpo-th" style={{ width: '10%' }}>Fuel / Link</th>
-              <th className="lpo-th text-right" style={{ width: '7%' }}>Liters</th>
-              <th className="lpo-th text-right" style={{ width: '7%' }} title="Liters written to fuel record">Disp</th>
-              <th className="lpo-th text-right" style={{ width: '5%' }} title="Billed liters minus dispensed liters">Diff</th>
-              <th className="lpo-th text-right" style={{ width: '6%' }}>Rate</th>
-              <th className="lpo-th text-right" style={{ width: '7%' }}>Amt</th>
-              <th className="lpo-th" style={{ width: '12%' }}>Context</th>
-              <th className="lpo-th" style={{ width: '8%' }}>Dest</th>
-              <th className="lpo-th text-center w-14"> </th>
+              <th className="lpo-th" style={{ width: 1 }}>#</th>
+              <th className="lpo-th">Truck</th>
+              <th className="lpo-th">DO</th>
+              <th className="lpo-th">Status</th>
+              <th
+                className="lpo-th"
+               
+                title="Active journey: G = going checkpoints with fuel, R = return checkpoints with fuel. Click a badge for litres."
+              >
+                Progress
+              </th>
+              {pinnedDefs.map(c => (
+                <th
+                  key={c.key as string}
+                  className="lpo-th text-right whitespace-nowrap"
+                  style={{ color: c.leg === 'return' ? '#15803d' : '#1d4ed8' }}
+                  title={`${c.label} ${c.leg} — litres on the active journey`}
+                >
+                  {c.short}
+                </th>
+              ))}
+              <th className="lpo-th">Fuel / Link</th>
+              <th className="lpo-th text-right">Liters</th>
+              <th className="lpo-th text-right" title="Liters written to fuel record">Disp</th>
+              <th className="lpo-th text-right" title="Billed liters minus dispensed liters">Diff</th>
+              <th className="lpo-th text-right">Rate</th>
+              <th className="lpo-th text-right">Amt</th>
+              <th className="lpo-th" style={{ width: '18%' }}>Context</th>
+              <th className="lpo-th">Dest</th>
+              <th className="lpo-th text-center" style={{ width: 1 }}> </th>
             </tr>
           </thead>
           <tbody>
@@ -1151,7 +1273,8 @@ const YardEntriesTable = forwardRef<YardEntriesTableHandle, Props>(({
                         ref={yardNav.cellRef(idx, 0)}
                         placeholder="T 000 XXX"
                         disabled={disabled}
-                        className="cell-input mono min-w-0"
+                        title={entry.truckNo || undefined}
+                        className="cell-input mono fit" style={fitWidth(entry.truckNo || 'T 000 XXX', 9, 12)}
                       />
                       <button
                         type="button"
@@ -1183,7 +1306,7 @@ const YardEntriesTable = forwardRef<YardEntriesTableHandle, Props>(({
                       ref={yardNav.cellRef(idx, 1)}
                       placeholder="DO #"
                       disabled={disabled}
-                      className="cell-input mono min-w-0"
+                      className="cell-input mono fit" style={fitWidth(entry.doNo || 'DO #', 7, 14)}
                       title={entry.doNo || 'Type or paste DO(s) to fetch truck details'}
                     />
                   </td>
@@ -1193,10 +1316,25 @@ const YardEntriesTable = forwardRef<YardEntriesTableHandle, Props>(({
                   </td>
 
                   <td className="min-w-0 align-top py-1.5">
+                    {renderProgressPill(row, entry.truckNo)}
+                  </td>
+
+                  {pinnedDefs.map(c => {
+                    const v = checkpointLiters(row.allJourneys.active, c.key);
+                    return (
+                      <td key={c.key as string} className="text-right tabular-nums text-[12px] whitespace-nowrap">
+                        {v > 0
+                          ? <span className="font-semibold text-[#0f1729] dark:text-gray-100">{fmt(v)}</span>
+                          : <span className="text-[#cbd5e1]">—</span>}
+                      </td>
+                    );
+                  })}
+
+                  <td className="min-w-0 align-top py-1.5">
                     {renderFuelLinkCell(idx, row)}
                   </td>
 
-                  <td className="min-w-0">
+                  <td className="text-right">
                     <input
                       type="number"
                       value={entry.liters || ''}
@@ -1205,12 +1343,12 @@ const YardEntriesTable = forwardRef<YardEntriesTableHandle, Props>(({
                       ref={yardNav.cellRef(idx, 2)}
                       placeholder="0" min={0.01} step="0.01"
                       disabled={disabled}
-                      className="cell-input text-right min-w-0"
+                      className="cell-input text-right fit" style={fitWidth(entry.liters || '', 5, 9)}
                     />
                   </td>
 
                   {/* Disp — editable when linked */}
-                  <td className="min-w-0">
+                  <td className="text-right">
                     {showFuel && row.linked ? (
                       <input
                         type="number"
@@ -1227,8 +1365,8 @@ const YardEntriesTable = forwardRef<YardEntriesTableHandle, Props>(({
                         step="0.01"
                         disabled={disabled}
                         title="Liters dispensed to the fuel record (defaults to full liters)"
-                        className="cell-input text-right min-w-0"
-                        style={{ borderColor: '#ecc98f', background: '#fdf6e8' }}
+                        className="cell-input text-right fit"
+                        style={{ ...fitWidth(entry.dispenseLiters ?? entry.liters ?? '', 5, 9), borderColor: '#ecc98f', background: '#fdf6e8' }}
                       />
                     ) : (
                       <span className="text-[#cbd5e1] text-[12px]">—</span>
@@ -1253,7 +1391,7 @@ const YardEntriesTable = forwardRef<YardEntriesTableHandle, Props>(({
                     )}
                   </td>
 
-                  <td className="min-w-0">
+                  <td className="text-right">
                     <input
                       type="number"
                       value={entry.rate || ''}
@@ -1262,7 +1400,7 @@ const YardEntriesTable = forwardRef<YardEntriesTableHandle, Props>(({
                       ref={yardNav.cellRef(idx, 4)}
                       placeholder="0" min={0.01} step="0.01"
                       disabled={disabled}
-                      className="cell-input text-right min-w-0"
+                      className="cell-input text-right fit" style={fitWidth(entry.rate || '', 5, 9)}
                     />
                   </td>
 
@@ -1284,7 +1422,7 @@ const YardEntriesTable = forwardRef<YardEntriesTableHandle, Props>(({
                           placeholder={contextRequired ? 'Required…' : 'Optional'}
                           disabled={disabled}
                           title={contextRequired ? 'Context is required when billed ≠ dispense' : 'Optional note for this entry'}
-                          className="cell-input min-w-0"
+                          className="cell-input ctx-input"
                           style={contextRequired ? { borderColor: '#ecc98f', background: '#fdf6e8' } : undefined}
                         />
                       );
@@ -1302,7 +1440,8 @@ const YardEntriesTable = forwardRef<YardEntriesTableHandle, Props>(({
                       ref={yardNav.cellRef(idx, 6)}
                       placeholder="Dest"
                       disabled={disabled}
-                      className="cell-input min-w-0"
+                      title={entry.dest || undefined}
+                      className="cell-input fit" style={fitWidth(entry.dest || 'Dest', 7, 16)}
                     />
                   </td>
 

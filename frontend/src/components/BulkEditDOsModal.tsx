@@ -47,6 +47,7 @@ const FIELD_LABELS: Record<FieldKey, string> = {
   destination: 'Destination',
   ratePerTon: 'Rate',
   rateType: 'Rate Type',
+  tonnages: 'Tonnage',
   clientName: 'Client',
   haulier: 'Haulier',
   importOrExport: 'Import / Export',
@@ -59,6 +60,7 @@ const FIELD_ORDER: FieldKey[] = [
   'haulier',
   'ratePerTon',
   'rateType',
+  'tonnages',
   'importOrExport',
 ];
 
@@ -72,6 +74,7 @@ type FieldValues = {
   destination: string;
   ratePerTon: string;
   rateType: 'per_ton' | 'fixed_total';
+  tonnages: string;
   clientName: string;
   haulier: string;
   importOrExport: 'IMPORT' | 'EXPORT';
@@ -82,6 +85,7 @@ const EMPTY_ENABLED: Record<FieldKey, boolean> = {
   destination: false,
   ratePerTon: false,
   rateType: false,
+  tonnages: false,
   clientName: false,
   haulier: false,
   importOrExport: false,
@@ -92,6 +96,7 @@ const EMPTY_VALUES: FieldValues = {
   destination: '',
   ratePerTon: '',
   rateType: 'per_ton',
+  tonnages: '',
   clientName: '',
   haulier: '',
   importOrExport: 'IMPORT',
@@ -127,11 +132,12 @@ const displayValue = (field: FieldKey, value: any): string => {
   if (value === undefined || value === null || value === '') return '—';
   if (field === 'rateType') return RATE_TYPE_LABELS[value] || String(value);
   if (field === 'ratePerTon') return Number(value).toLocaleString();
+  if (field === 'tonnages') return `${Number(value).toLocaleString()} t`;
   return String(value);
 };
 
 const isSameValue = (field: FieldKey, current: any, next: any): boolean => {
-  if (field === 'ratePerTon') return Number(current ?? 0) === Number(next);
+  if (field === 'ratePerTon' || field === 'tonnages') return Number(current ?? 0) === Number(next);
   if (field === 'rateType') return String(current || 'per_ton') === String(next);
   return String(current ?? '').trim() === String(next ?? '').trim();
 };
@@ -368,6 +374,7 @@ const BulkEditDOsModal = ({ isOpen, onClose, onCompleted }: BulkEditDOsModalProp
     if (enabled.haulier) fields.haulier = values.haulier.trim().toUpperCase();
     if (enabled.ratePerTon) fields.ratePerTon = Number(values.ratePerTon);
     if (enabled.rateType) fields.rateType = values.rateType;
+    if (enabled.tonnages) fields.tonnages = Number(values.tonnages);
     if (enabled.importOrExport) fields.importOrExport = values.importOrExport;
     return fields;
   };
@@ -380,6 +387,10 @@ const BulkEditDOsModal = ({ isOpen, onClose, onCompleted }: BulkEditDOsModalProp
     if (enabled.ratePerTon) {
       const n = Number(values.ratePerTon);
       if (values.ratePerTon.trim() === '' || !Number.isFinite(n) || n < 0) return 'Enter a valid rate (0 or more)';
+    }
+    if (enabled.tonnages) {
+      const n = Number(values.tonnages);
+      if (values.tonnages.trim() === '' || !Number.isFinite(n) || n < 0) return 'Enter a valid tonnage (0 or more)';
     }
     return null;
   };
@@ -693,12 +704,13 @@ const BulkEditDOsModal = ({ isOpen, onClose, onCompleted }: BulkEditDOsModalProp
               <th className="px-3 py-2">Route</th>
               <th className="px-3 py-2">Haulier</th>
               <th className="px-3 py-2 text-right">Rate</th>
+              <th className="px-3 py-2 text-right">Tonnage</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
             {pageOrders.length === 0 && !pickerLoading && (
               <tr>
-                <td colSpan={10} className="px-3 py-10 text-center text-gray-500 dark:text-gray-400">
+                <td colSpan={11} className="px-3 py-10 text-center text-gray-500 dark:text-gray-400">
                   No active DOs match these filters
                 </td>
               </tr>
@@ -757,6 +769,9 @@ const BulkEditDOsModal = ({ isOpen, onClose, onCompleted }: BulkEditDOsModalProp
                   <td className="px-3 py-2 text-right whitespace-nowrap text-gray-700 dark:text-gray-200">
                     {displayValue('ratePerTon', order.ratePerTon)}
                     {order.rateType === 'fixed_total' && <span className="text-xs text-gray-400"> fixed</span>}
+                  </td>
+                  <td className="px-3 py-2 text-right whitespace-nowrap text-gray-700 dark:text-gray-200">
+                    {displayValue('tonnages', order.tonnages)}
                   </td>
                 </tr>
               );
@@ -937,6 +952,20 @@ const BulkEditDOsModal = ({ isOpen, onClose, onCompleted }: BulkEditDOsModalProp
                 { value: 'fixed_total', label: 'Fixed total' },
               ]}
               onChange={(rateType) => setValues((p) => ({ ...p, rateType }))}
+            />
+          )}
+          {fieldRow(
+            'tonnages',
+            <input
+              type="number"
+              inputMode="decimal"
+              min="0"
+              step="0.01"
+              value={values.tonnages}
+              onChange={(e) => setValues((p) => ({ ...p, tonnages: e.target.value }))}
+              onWheel={(e) => e.currentTarget.blur()}
+              className={inputClass}
+              placeholder="Tonnes (per-ton DOs: total = tonnage × rate)"
             />
           )}
           {fieldRow(
@@ -1268,7 +1297,7 @@ const BulkEditDOsModal = ({ isOpen, onClose, onCompleted }: BulkEditDOsModalProp
                 Bulk Edit Delivery Orders
               </h2>
               <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-                Change loading point, destination, rate, client, haulier or direction on many DOs at once. Each DO is
+                Change loading point, destination, rate, tonnage, client, haulier or direction on many DOs at once. Each DO is
                 saved with its own edit history and audit entry.
               </p>
             </div>

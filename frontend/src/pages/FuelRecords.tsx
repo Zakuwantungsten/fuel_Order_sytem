@@ -2,12 +2,13 @@ import { useState, useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import usePersistedState from '../hooks/usePersistedState';
 import { useSearchParams } from 'react-router-dom';
-import { Search, Plus, Download, Edit, XCircle, RotateCcw, BarChart3, List, ChevronLeft, ChevronRight, ChevronDown, Check, Clock, MoreVertical, CheckCircle2, Undo2, PauseCircle, PlayCircle } from 'lucide-react';
+import { Search, Plus, Download, Edit, XCircle, RotateCcw, BarChart3, List, ChevronLeft, ChevronRight, ChevronDown, Check, Clock, MoreVertical, CheckCircle2, Undo2, PauseCircle, PlayCircle, Layers } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { FuelRecord } from '../types';
 import { fuelRecordsAPI, configAPI, StandardAllocations } from '../services/api';
 import FuelRecordForm from '../components/FuelRecordForm';
 import FuelAnalytics from '../components/FuelAnalytics';
+import QueuedJourneysView from '../components/QueuedJourneysView';
 import FuelRecordDetailsModal from '../components/FuelRecordDetailsModal';
 import FuelRecordActionsModal, { actionsMenuPositionFromEvent } from '../components/FuelRecordActionsModal';
 import type { FuelRecordActionsPosition } from '../components/FuelRecordActionsModal';
@@ -28,7 +29,7 @@ import EditLockBadge from '../components/EditLockBadge';
 import ConfirmModal from '../components/SuperAdmin/ConfirmModal';
 import PendingDoFollowUpModal from '../components/PendingDoFollowUpModal';
 import { useAuth } from '../contexts/AuthContext';
-import { useFuelRecordsList, useFuelRecordRoutes, useFuelRecordPeriods, useFuelRecordJourneyStatuses, useLPODropdown, fuelRecordKeys } from '../hooks/useFuelRecords';
+import { useFuelRecordsList, useFuelRecordRoutes, useFuelRecordPeriods, useFuelRecordJourneyStatuses, useLPODropdown, fuelRecordKeys, queuedChainsKey } from '../hooks/useFuelRecords';
 import { useJourneyConfig } from '../hooks/useJourneyConfig';
 import { deliveryOrderKeys } from '../hooks/useDeliveryOrders';
 import { replaceUrlPreservingState } from '../utils/historyState';
@@ -160,7 +161,7 @@ const FuelRecords = () => {
   /** Separate from cancel status: all | active | completed | queued | queued:N */
   const [journeyFilter, setJourneyFilter] = usePersistedState<string>('fr:journeyFilter', 'all');
   const [exportYear, setExportYear] = useState<number>(() => new Date().getFullYear());
-  const [viewMode, setViewMode] = usePersistedState<'records' | 'analytics'>('fr:viewMode', 'records');
+  const [viewMode, setViewMode] = usePersistedState<'records' | 'analytics' | 'queued'>('fr:viewMode', 'records');
   
   // Conflict modal state
   const [conflictData, setConflictData] = useState<{ currentRecord: any; pendingData: Partial<FuelRecord> } | null>(null);
@@ -643,6 +644,7 @@ const FuelRecords = () => {
   useRealtimeSync('fuel_records', (event) => {
     queryClient.invalidateQueries({ queryKey: fuelRecordKeys.lpoDropdown() });
     queryClient.invalidateQueries({ queryKey: [...fuelRecordKeys.all, 'journeyStatuses'] });
+    queryClient.invalidateQueries({ queryKey: queuedChainsKey });
     if (event?.action === 'create') {
       // Creator already refreshed on mutation success — don't offer "click to load".
       if (isOwnDataChange(event, user?.id, user?.username)) return;
@@ -1238,6 +1240,13 @@ const FuelRecords = () => {
     return new Date(monthKey + '-01').toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   };
 
+  /** "2026-09" → "September" (no year) for the compact month picker button. */
+  const getMonthOnlyName = (monthKey: string) => {
+    const m = parseInt((monthKey || '').split('-')[1], 10);
+    return ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
+      'September', 'October', 'November', 'December'][m - 1] || getMonthName(monthKey);
+  };
+
   // True when any filter differs from its default
   const isAnyFilterActive = () => {
     const currentMonth = getCurrentMonthKey();
@@ -1335,6 +1344,19 @@ const FuelRecords = () => {
               <span className="hidden sm:inline">Analytics</span>
             </button>
             <button
+              onClick={() => setViewMode('queued')}
+              style={viewMode === 'queued' ? { background: '#2563EB', color: '#FFFFFF' } : {}}
+              className={`px-2 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-medium border-l dark:border-gray-600 inline-flex items-center ${
+                viewMode === 'queued'
+                  ? ''
+                  : 'bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700'
+              }`}
+              title="Trucks with queued journeys: current DO and the DOs queued behind it"
+            >
+              <Layers className="w-4 h-4 sm:mr-2" />
+              <span className="hidden sm:inline">Queued Journeys</span>
+            </button>
+            <button
               onClick={() => setShowPendingDoModal(true)}
               className="relative px-2 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-medium border-l dark:border-gray-600 inline-flex items-center rounded-r-md bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
               title="Trucks with pending going (PG) or return (PR) DOs"
@@ -1424,12 +1446,21 @@ const FuelRecords = () => {
       {/* Analytics View */}
       {viewMode === 'analytics' ? (
         <FuelAnalytics fuelRecords={records} lpoEntries={lpos} />
+      ) : viewMode === 'queued' ? (
+        <QueuedJourneysView
+          onOpenRecord={(id) => {
+            setSelectedRecordId(id);
+            setIsDetailsModalOpen(true);
+          }}
+        />
       ) : (
         <>
           {/* Filters */}
           <div className="bg-white dark:bg-gray-800 shadow dark:shadow-gray-700/30 rounded-lg p-3 mb-6 transition-colors">
         <div className="flex flex-col lg:flex-row lg:items-center gap-3">
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-7 gap-3 flex-1">
+        {/* lg: month column (with its prev/next arrows) gets room for the longest
+            month name ("September"); Clear Filters shrinks to its content. */}
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(12.5rem,1.1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] gap-3 flex-1">
           <div className="relative col-span-2 md:col-span-1">
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 dark:text-gray-500 w-4 h-4" />
             <input
@@ -1552,8 +1583,9 @@ const FuelRecords = () => {
                 type="button"
                 onClick={() => setShowMonthDropdown(!showMonthDropdown)}
                 className="w-full flex items-center justify-between gap-2 px-3 h-[34px] text-sm border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 overflow-hidden"
+                title={selectedMonth ? getMonthName(selectedMonth) : undefined}
               >
-                <span className="truncate min-w-0">{getMonthName(selectedMonth)}</span>
+                <span className="truncate min-w-0">{getMonthOnlyName(selectedMonth)}</span>
                 <ChevronDown className={`w-4 h-4 flex-shrink-0 text-gray-400 transition-transform ${showMonthDropdown ? 'rotate-180' : ''}`} />
               </button>
               {showMonthDropdown && (
@@ -1648,14 +1680,17 @@ const FuelRecords = () => {
           <button
             onClick={handleClearFilters}
             disabled={!isAnyFilterActive()}
-            className={`w-full h-[34px] inline-flex items-center justify-center px-3 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm text-sm font-medium transition-colors ${
+            className={`w-full h-[34px] inline-flex items-center justify-center gap-1.5 px-3 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm text-sm font-medium whitespace-nowrap transition-colors ${
               isAnyFilterActive()
                 ? 'text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer'
                 : 'text-gray-400 dark:text-gray-500 bg-gray-50 dark:bg-gray-800/50 opacity-60 cursor-not-allowed'
             }`}
-            title={isAnyFilterActive() ? 'Reset all filters to default' : 'No active filters to clear'}
+            title={isAnyFilterActive() ? 'Clear filters — reset all filters to default' : 'No active filters to clear'}
+            aria-label="Clear filters"
           >
-            Clear Filters
+            <RotateCcw className="w-3.5 h-3.5 flex-shrink-0" />
+            <span className="lg:hidden">Clear Filters</span>
+            <span className="hidden lg:inline">Clear</span>
           </button>
         </div>
         <div className="flex items-center text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap lg:flex-shrink-0">

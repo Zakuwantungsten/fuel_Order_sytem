@@ -38,6 +38,7 @@ export interface DOBulkUpdateFields {
   destination?: string;
   ratePerTon?: number;
   rateType?: 'per_ton' | 'fixed_total';
+  tonnages?: number;
   clientName?: string;
   haulier?: string;
   importOrExport?: 'IMPORT' | 'EXPORT';
@@ -1390,6 +1391,60 @@ export interface TruckQueueJourney {
   isCurrent?: boolean;
 }
 
+export interface QueuedChainDO {
+  id: string;
+  doNumber: string;
+  date?: string;
+  importOrExport?: string;
+  doType?: string;
+  clientName?: string;
+  truckNo?: string;
+  trailerNo?: string;
+  containerNo?: string;
+  borderEntryDRC?: string;
+  loadingPoint?: string;
+  destination?: string;
+  haulier?: string;
+  driverName?: string;
+  tonnages?: number;
+  cargoType?: string;
+  status?: string;
+  isCancelled?: boolean;
+  invoiceNos?: string;
+  createdAt?: string;
+}
+
+export interface QueuedChainJourney {
+  id: string;
+  date: string;
+  month?: string;
+  truckNo: string;
+  goingDo: string;
+  returnDo?: string;
+  start?: string;
+  from?: string;
+  to?: string;
+  totalLts?: number | null;
+  extra?: number | null;
+  balance?: number;
+  journeyStatus: 'active' | 'queued';
+  queueOrder?: number;
+  activatedAt?: string;
+  estimatedStartDate?: string;
+  isPendingGoing?: boolean;
+  isPendingReturn?: boolean;
+  isLocked?: boolean;
+  createdAt?: string;
+  goingDoDetails: QueuedChainDO | null;
+  returnDoDetails: QueuedChainDO | null;
+}
+
+export interface QueuedJourneyChain {
+  truckNo: string;
+  current: QueuedChainJourney | null;
+  queued: QueuedChainJourney[];
+}
+
 export interface FuelRecordDetails {
   fuelRecord: FuelRecord;
   journeyInfo: {
@@ -1550,6 +1605,11 @@ export const fuelRecordsAPI = {
     return response.data.data || [];
   },
   
+  getQueuedChains: async (): Promise<{ chains: QueuedJourneyChain[] }> => {
+    const response = await apiClient.get('/fuel-records/queued-chains');
+    return response.data.data || { chains: [] };
+  },
+
   getById: async (id: string | number): Promise<FuelRecord> => {
     const response = await apiClient.get(`/fuel-records/${id}`);
     return response.data.data;

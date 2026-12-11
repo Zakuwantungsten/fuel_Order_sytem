@@ -148,6 +148,42 @@ describe('bulkUpdateDeliveryOrders', () => {
     expect(mockReleaseLock).toHaveBeenCalledTimes(2);
   });
 
+  it('rejects negative or non-numeric tonnage up front', async () => {
+    await expect(
+      bulkUpdateDeliveryOrders(makeReq({ ids: [ID_A], fields: { tonnages: -1 } }), makeRes())
+    ).rejects.toThrow('Tonnage must be a non-negative number');
+    await expect(
+      bulkUpdateDeliveryOrders(makeReq({ ids: [ID_A], fields: { tonnages: 'abc' } }), makeRes())
+    ).rejects.toThrow('Tonnage must be a non-negative number');
+    expect(mockUpdateDeliveryOrder).not.toHaveBeenCalled();
+  });
+
+  it('bulk-edits tonnage as a number and leaves DOs already at that tonnage unchanged', async () => {
+    mockOrders([
+      { _id: ID_A, doNumber: 'DO1', doType: 'DO', tonnages: 30, updatedAt: new Date('2026-01-01T00:00:00Z') },
+      { _id: ID_B, doNumber: 'DO2', doType: 'DO', tonnages: 28, updatedAt: new Date('2026-01-02T00:00:00Z') },
+    ]);
+    const res = makeRes();
+
+    await bulkUpdateDeliveryOrders(makeReq({ ids: [ID_A, ID_B], fields: { tonnages: '30' } }), res);
+
+    expect(mockUpdateDeliveryOrder).toHaveBeenCalledTimes(1);
+    const body = mockUpdateDeliveryOrder.mock.calls[0][0].body;
+    expect(body.tonnages).toBe(30);
+    expect(mockUpdateDeliveryOrder.mock.calls[0][0].params.id).toBe(ID_B);
+    const { data } = res.json.mock.calls[0][0];
+    expect(data.summary).toMatchObject({ requested: 2, updated: 1, unchanged: 1 });
+    expect(data.results.find((r: any) => r.id === ID_B).changes).toEqual([
+      { field: 'tonnages', oldValue: 28, newValue: 30 },
+    ]);
+  });
+
+  it('accepts decimal tonnage', async () => {
+    mockOrders([{ _id: ID_A, doNumber: 'DO1', doType: 'DO', tonnages: 30 }]);
+    await bulkUpdateDeliveryOrders(makeReq({ ids: [ID_A], fields: { tonnages: 28.5 } }), makeRes());
+    expect(mockUpdateDeliveryOrder.mock.calls[0][0].body.tonnages).toBe(28.5);
+  });
+
   it('skips cancelled, missing, locked and already-matching DOs', async () => {
     mockOrders([
       { _id: ID_A, doNumber: 'DO1', doType: 'DO', isCancelled: true, haulier: 'A' },

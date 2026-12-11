@@ -174,3 +174,17 @@ export function useUpdateFuelRecord() {
 }
 
 
+
+// ---------------------------------------------------------------------------
+// Queued-journey chains (current active DO → queued DOs per truck)
+// ---------------------------------------------------------------------------
+export const queuedChainsKey = [...fuelRecordKeys.all, 'queuedChains'] as const;
+
+export function useQueuedJourneyChains(enabled = true) {
+  return useQuery({
+    queryKey: queuedChainsKey,
+    queryFn: async () => (await fuelRecordsAPI.getQueuedChains()).chains,
+    enabled,
+    staleTime: 30 * 1000,
+  });
+}

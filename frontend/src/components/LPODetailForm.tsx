@@ -4359,7 +4359,7 @@ const LPODetailForm: React.FC<LPODetailFormProps> = ({
            Theme-sensitive surfaces flip via `.dark` selectors so dark mode stays reactive. ===== */}
       <style>{LPO_RD_STYLES}</style>
 
-      <div className="lpo-rd bg-white dark:bg-[#0b1220] rounded-none sm:rounded-[18px] shadow-xl max-w-[1300px] w-full h-full sm:h-auto max-h-screen sm:max-h-[92vh] overflow-hidden border border-[#eef1f6] dark:border-[#1e293b] flex flex-col transition-colors" onClick={(e) => e.stopPropagation()}>
+      <div className="lpo-rd bg-white dark:bg-[#0b1220] rounded-none sm:rounded-[18px] shadow-xl max-w-[1440px] w-full h-full sm:h-auto max-h-screen sm:max-h-[92vh] overflow-hidden border border-[#eef1f6] dark:border-[#1e293b] flex flex-col transition-colors" onClick={(e) => e.stopPropagation()}>
         {/* Forwarding mode banner */}
         {isForwardingMode && forwardedFromInfo && (
           <div className="bg-blue-50 dark:bg-blue-900/20 border-b border-blue-200 dark:border-blue-800 px-6 py-3">

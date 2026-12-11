@@ -591,7 +591,8 @@ const Dashboard = ({ onNavigate }: DashboardProps = {}) => {
       name: 'Tonnage (Month)',
       value: stats.totalTonnage.toLocaleString(),
       unit: 't',
-      sub: `Ksh ${stats.totalRevenue.toLocaleString()} revenue`,
+      // Revenue intentionally not shown here (was mislabelled "Ksh"); nbsp keeps card heights aligned.
+      sub: ' ',
       trend: stats.trends?.tonnage,
       icon: Weight,
       tone: 'orange' as Tone,

@@ -2722,3 +2722,109 @@ export const mergePendingGoingDo = async (req: AuthRequest, res: Response): Prom
     throw error;
   }
 };
+
+/**
+ * Queued-journey chains: for every truck that has at least one live queued
+ * journey, return its current (active) journey followed by the queued ones in
+ * queueOrder, with the going/return delivery orders attached. Read-only.
+ */
+export const getQueuedJourneyChains = async (req: AuthRequest, res: Response): Promise<void> => {
+  const liveBase: Record<string, unknown> = { isDeleted: false, isCancelled: { $ne: true } };
+  if (req.user?.role === 'driver') {
+    liveBase.truckNo = req.user.username;
+  }
+
+  const trucks = (await FuelRecord.distinct('truckNo', { ...liveBase, journeyStatus: 'queued' })) as string[];
+  if (trucks.length === 0) {
+    res.status(200).json({ success: true, message: 'No queued journeys', data: { chains: [] } });
+    return;
+  }
+
+  const journeys = await FuelRecord.find({
+    ...liveBase,
+    truckNo: { $in: trucks },
+    journeyStatus: { $in: ['active', 'queued'] },
+  })
+    .select(
+      'date month truckNo goingDo returnDo start from to totalLts extra balance journeyStatus queueOrder ' +
+      'activatedAt estimatedStartDate isPendingGoing isPendingReturn isLocked createdAt'
+    )
+    .sort({ truckNo: 1, queueOrder: 1, createdAt: 1 })
+    .limit(5000)
+    .lean();
+
+  const doNumbers = new Set<string>();
+  for (const j of journeys as any[]) {
+    if (j.goingDo) doNumbers.add(j.goingDo);
+    if (j.returnDo) doNumbers.add(j.returnDo);
+  }
+
+  const dos = doNumbers.size
+    ? await DeliveryOrder.find({ doNumber: { $in: [...doNumbers] }, isDeleted: false })
+        .select(
+          'doNumber date importOrExport doType clientName truckNo trailerNo containerNo borderEntryDRC ' +
+          'loadingPoint destination haulier driverName tonnages cargoType status isCancelled invoiceNos createdAt'
+        )
+        .lean()
+    : [];
+
+  const dosByNumber = new Map<string, any[]>();
+  for (const d of dos as any[]) {
+    const list = dosByNumber.get(d.doNumber) || [];
+    list.push(d);
+    dosByNumber.set(d.doNumber, list);
+  }
+
+  // DO numbers are not guaranteed unique: prefer the DO on the same truck,
+  // then the expected direction, then a non-cancelled one.
+  const pickDo = (doNumber: string | undefined, truckNo: string, direction: 'IMPORT' | 'EXPORT') => {
+    if (!doNumber) return null;
+    const candidates = dosByNumber.get(doNumber);
+    if (!candidates?.length) return null;
+    const score = (d: any) =>
+      (d.truckNo === truckNo ? 4 : 0) + (d.importOrExport === direction ? 2 : 0) + (d.isCancelled ? 0 : 1);
+    const best = [...candidates].sort((a, b) => score(b) - score(a))[0];
+    return { ...best, id: best._id };
+  };
+
+  const byTruck = new Map<string, { current: any | null; queued: any[] }>();
+  for (const j of journeys as any[]) {
+    const entry = byTruck.get(j.truckNo) || { current: null, queued: [] };
+    const journey = {
+      ...j,
+      id: j._id,
+      goingDoDetails: pickDo(j.goingDo, j.truckNo, 'IMPORT'),
+      returnDoDetails: pickDo(j.returnDo, j.truckNo, 'EXPORT'),
+    };
+    if (j.journeyStatus === 'active') {
+      // One active per truck is the invariant; if violated, keep the newest as current.
+      if (!entry.current || new Date(j.createdAt) > new Date(entry.current.createdAt)) {
+        if (entry.current) entry.queued.unshift(entry.current);
+        entry.current = journey;
+      } else {
+        entry.queued.unshift(journey);
+      }
+    } else {
+      entry.queued.push(journey);
+    }
+    byTruck.set(j.truckNo, entry);
+  }
+
+  const chains = [...byTruck.entries()]
+    .filter(([, c]) => c.queued.some((q) => q.journeyStatus === 'queued'))
+    .map(([truckNo, c]) => ({
+      truckNo,
+      current: c.current,
+      queued: c.queued.sort(
+        (a, b) => (a.queueOrder ?? 0) - (b.queueOrder ?? 0) ||
+          new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+      ),
+    }))
+    .sort((a, b) => b.queued.length - a.queued.length || a.truckNo.localeCompare(b.truckNo));
+
+  res.status(200).json({
+    success: true,
+    message: `${chains.length} truck(s) with queued journeys`,
+    data: { chains },
+  });
+};

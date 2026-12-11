@@ -23,6 +23,7 @@ export const BULK_EDITABLE_FIELDS = [
   'destination',
   'ratePerTon',
   'rateType',
+  'tonnages',
   'clientName',
   'haulier',
   'importOrExport',
@@ -63,6 +64,8 @@ function normalizeRequestedFields(raw: any): Partial<Record<BulkField, any>> {
     if (raw[field] === undefined || raw[field] === null) continue;
     if (field === 'ratePerTon') {
       out.ratePerTon = Number(raw.ratePerTon);
+    } else if (field === 'tonnages') {
+      out.tonnages = Number(raw.tonnages);
     } else if (field === 'importOrExport') {
       out.importOrExport = String(raw.importOrExport).trim().toUpperCase();
     } else {
@@ -81,6 +84,9 @@ function assertValidFields(fields: Partial<Record<BulkField, any>>): void {
   if (fields.ratePerTon !== undefined && (!Number.isFinite(fields.ratePerTon) || fields.ratePerTon < 0)) {
     throw new ApiError(400, 'Rate must be a non-negative number');
   }
+  if (fields.tonnages !== undefined && (!Number.isFinite(fields.tonnages) || fields.tonnages < 0)) {
+    throw new ApiError(400, 'Tonnage must be a non-negative number');
+  }
   if (fields.rateType !== undefined && !['per_ton', 'fixed_total'].includes(fields.rateType)) {
     throw new ApiError(400, 'Rate type must be per_ton or fixed_total');
   }
@@ -90,7 +96,7 @@ function assertValidFields(fields: Partial<Record<BulkField, any>>): void {
 }
 
 function sameValue(field: BulkField, current: any, next: any): boolean {
-  if (field === 'ratePerTon') return Number(current ?? 0) === Number(next);
+  if (field === 'ratePerTon' || field === 'tonnages') return Number(current ?? 0) === Number(next);
   if (field === 'rateType') return String(current || 'per_ton') === String(next);
   return String(current ?? '').trim() === String(next ?? '').trim();
 }
@@ -278,7 +284,7 @@ export const previewBulkUpdateDeliveryOrders = async (req: AuthRequest, res: Res
 /**
  * POST /delivery-orders/bulk-update
  * Body: { ids: string[], fields: { loadingPoint?, destination?, ratePerTon?, rateType?,
- *         clientName?, haulier?, importOrExport? }, editReason?: string,
+ *         tonnages?, clientName?, haulier?, importOrExport? }, editReason?: string,
  *         confirmFuelImpact?: boolean, confirmMissingRoutes?: boolean }
  *
  * A direction switch touching journeys with LPO lines / issued fuel returns 409

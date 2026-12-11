@@ -19,6 +19,7 @@ router.get('/available-routes', asyncHandler(fuelRecordController.getAvailableRo
 router.get('/available-journey-statuses', asyncHandler(fuelRecordController.getAvailableJourneyStatuses));
 router.get('/pending-dos/stats', authorize('super_admin', 'admin', 'manager', 'super_manager', 'supervisor', 'clerk', 'fuel_order_maker', 'boss', 'yard_personnel', 'station_manager'), asyncHandler(fuelRecordController.getPendingDoStats));
 router.get('/pending-dos', authorize('super_admin', 'admin', 'manager', 'super_manager', 'supervisor', 'clerk', 'fuel_order_maker', 'boss', 'yard_personnel', 'station_manager'), asyncHandler(fuelRecordController.getPendingDoList));
+router.get('/queued-chains', asyncHandler(fuelRecordController.getQueuedJourneyChains));
 router.get('/', commonValidation.pagination, validate, asyncHandler(fuelRecordController.getAllFuelRecords));
 router.get('/monthly-summary', asyncHandler(fuelRecordController.getMonthlyFuelSummary));
 router.get('/lpo-truck-lookup/:truckNo', asyncHandler(fuelRecordController.getFuelRecordsForLpoTruckLookup));
