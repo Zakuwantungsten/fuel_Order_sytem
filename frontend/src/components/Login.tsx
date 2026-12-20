@@ -8,6 +8,7 @@ import tahmeedLogo from '../assets/logo.png';
 import tahmeedLogoOnDark from '../assets/tahmeed-logo-on-dark.png';
 // Pexels / Harrison Fitts — truck on a desert mountain highway under a blue sky.
 import loginFleetRoad from '../assets/login-fleet-road.jpg';
+import PoweredByTungstack from './PoweredByTungstack';
 import { useLocation, Link } from 'react-router-dom';
 
 const Login: React.FC = () => {
@@ -444,14 +445,8 @@ const Login: React.FC = () => {
             </>
           )}
 
-          {/* Trust line */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, marginTop: 22 }}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#9aa4b6" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/>
-              <path d="m9 12 2 2 4-4"/>
-            </svg>
-            <span style={{ fontSize: 11.5, fontWeight: 600, color: '#9aa4b6' }}>Protected with two-factor authentication</span>
-          </div>
+          {/* Powered by */}
+          <PoweredByTungstack variant="pill" className="mt-[22px]" />
         </div>
       </div>
 
@@ -587,6 +582,8 @@ const Login: React.FC = () => {
                 </button>
               </>
             )}
+
+            <PoweredByTungstack className="mt-7" />
           </div>
         </div>
 
@@ -597,9 +594,9 @@ const Login: React.FC = () => {
             className="absolute inset-0 h-full w-full object-cover object-[72%_center]"
           />
           <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-900/45 to-transparent px-8 pb-8 pt-28">
-            <p className="mx-auto max-w-lg rounded-2xl border border-white/30 bg-white/25 px-6 py-4 text-center text-xl font-semibold text-white shadow-lg backdrop-blur-md">
-              Laduuu Maaaaan
-            </p>
+            <div className="flex justify-center">
+              <PoweredByTungstack variant="glass" />
+            </div>
           </div>
         </div>
       </div>
