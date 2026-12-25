@@ -3,7 +3,7 @@ import { DriverAccountEntry, LPOSummary } from '../models';
 import { formatDONumber } from '../utils/doNumberFormatter';
 import { ApiError } from '../middleware/errorHandler';
 import { AuthRequest } from '../middleware/auth';
-import { getPaginationParams, createPaginatedResponse, calculateSkip, logger } from '../utils';
+import { getPaginationParams, createPaginatedResponse, calculateSkip, logger, sanitizeRegexInput } from '../utils';
 import { AuditService } from '../utils/auditService';
 import { emitDataChange } from '../services/websocket';
 import ExcelJS from 'exceljs';
@@ -76,17 +76,17 @@ export const getAllDriverAccountEntries = async (req: AuthRequest, res: Response
     query.month = month;
   }
   if (truckNo) {
-    query.truckNo = { $regex: truckNo, $options: 'i' };
+    query.truckNo = { $regex: sanitizeRegexInput(String(truckNo)), $options: 'i' };
   }
   if (status) {
     query.status = status;
   }
   if (search) {
     query.$or = [
-      { truckNo: { $regex: search, $options: 'i' } },
-      { lpoNo: { $regex: search, $options: 'i' } },
-      { driverName: { $regex: search, $options: 'i' } },
-      { station: { $regex: search, $options: 'i' } },
+      { truckNo: { $regex: sanitizeRegexInput(String(search)), $options: 'i' } },
+      { lpoNo: { $regex: sanitizeRegexInput(String(search)), $options: 'i' } },
+      { driverName: { $regex: sanitizeRegexInput(String(search)), $options: 'i' } },
+      { station: { $regex: sanitizeRegexInput(String(search)), $options: 'i' } },
     ];
   }
 

@@ -1,13 +1,14 @@
+import { randomInt } from 'crypto';
 import { Response } from 'express';
 import { DriverCredential, DeliveryOrder } from '../models';
 import { ApiError } from '../middleware/errorHandler';
 import { AuthRequest } from '../middleware/auth';
-import { getPaginationParams, createPaginatedResponse, calculateSkip, logger } from '../utils';
+import { getPaginationParams, createPaginatedResponse, calculateSkip, logger, sanitizeRegexInput } from '../utils';
 import { AuditService } from '../utils/auditService';
 import { emitDataChange } from '../services/websocket';
 import { tryDecryptData } from '../utils/cryptoUtils';
 
-const generatePin = (): string => Math.floor(1000 + Math.random() * 9000).toString();
+const generatePin = (): string => randomInt(1000, 10000).toString();
 
 const decryptIfNeeded = (value?: string): string | undefined => {
   if (!value || typeof value !== 'string') return value;
@@ -51,7 +52,7 @@ export const getAllDriverCredentials = async (req: AuthRequest, res: Response): 
     const filter: any = {};
 
     if (search) {
-      filter.truckNo = { $regex: search, $options: 'i' };
+      filter.truckNo = { $regex: sanitizeRegexInput(String(search)), $options: 'i' };
     }
 
     if (status !== undefined) {
@@ -281,11 +282,14 @@ export const resetDriverPIN = async (req: AuthRequest, res: Response): Promise<v
     }
 
     // Generate new PIN
-    const newPIN = Math.floor(1000 + Math.random() * 9000).toString();
+    const newPIN = generatePin();
 
     // Update credential
     credential.pin = newPIN; // Will be hashed by pre-save hook
     credential.lastLogin = undefined; // Reset last login
+    credential.refreshToken = undefined; // The replaced driver must not stay signed in
+    credential.failedLoginAttempts = 0;
+    credential.lockedUntil = undefined;
     await credential.save();
 
     // Log PIN reset

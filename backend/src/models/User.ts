@@ -115,6 +115,9 @@ const userSchema = new Schema<IUserDocument>(
       type: Boolean,
       default: false,
     },
+    passwordChangedAt: {
+      type: Date,
+    },
     passwordResetAt: {
       type: Date,
       default: null,
@@ -203,6 +206,12 @@ userSchema.index({ accountExpiresAt: 1 }, { sparse: true });
 userSchema.pre('save', async function (next) {
   if (!this.isModified('password')) {
     return next();
+  }
+
+  // Revokes every token issued before this change. Whole seconds, minus one, because
+  // JWT `iat` has second precision and new tokens may be signed just before this save.
+  if (!this.isNew) {
+    this.passwordChangedAt = new Date((Math.floor(Date.now() / 1000) - 1) * 1000);
   }
 
   try {

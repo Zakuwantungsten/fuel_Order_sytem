@@ -103,6 +103,8 @@ export const config = {
   securityEventRetentionDays: parseInt(process.env.SECURITY_EVENT_RETENTION_DAYS || '90', 10),
   // Security digest: rolls routine auto-blocks into a scheduled summary email
   securityDigestEnabled: process.env.SECURITY_DIGEST_ENABLED !== 'false',    // enabled by default
+  // Send even when nothing happened, so a missing email always means a fault
+  securityDigestSendWhenQuiet: process.env.SECURITY_DIGEST_SEND_WHEN_QUIET !== 'false',
   securityDigestCron: process.env.SECURITY_DIGEST_CRON || '0 7 * * *',       // daily 07:00
   securityDigestWindowMs: parseInt(process.env.SECURITY_DIGEST_WINDOW_MS || '86400000', 10), // 24h
   // Coordinated-attack spike: N auto-blocks within the window → one critical alert
@@ -129,6 +131,28 @@ export const config = {
     .split(',')
     .map(o => o.trim())
     .filter(Boolean),
+};
+
+/**
+ * Weak-but-bootable production settings. Values are never included in the output.
+ * Reported at startup; SECURITY_STRICT_BOOT=true turns them into a refusal to boot.
+ */
+export const findWeakProductionConfig = (env: NodeJS.ProcessEnv = process.env): string[] => {
+  if (env.NODE_ENV !== 'production') return [];
+  const problems: string[] = [];
+  for (const key of ['JWT_SECRET', 'JWT_REFRESH_SECRET']) {
+    const value = env[key] || '';
+    if (value.length < 32) problems.push(`${key} is shorter than 32 characters`);
+    if (/change-?me|secret|^dev|example|<.*>/i.test(value)) problems.push(`${key} looks like a placeholder`);
+  }
+  if (env.JWT_SECRET && env.JWT_SECRET === env.JWT_REFRESH_SECRET) {
+    problems.push('JWT_SECRET and JWT_REFRESH_SECRET are identical');
+  }
+  for (const key of ['CORS_ORIGIN', 'FRONTEND_URL']) {
+    if (!env[key]) problems.push(`${key} is not set`);
+    else if (/localhost|127\.0\.0\.1/.test(env[key] as string)) problems.push(`${key} contains localhost`);
+  }
+  return problems;
 };
 
 // Validate required environment variables

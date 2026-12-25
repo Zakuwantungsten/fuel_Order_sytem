@@ -9,7 +9,7 @@ import compression from 'compression';
 import morgan from 'morgan';
 import cookieParser from 'cookie-parser';
 import mongoSanitize from 'express-mongo-sanitize';
-import { config, validateEnv } from './config';
+import { config, validateEnv, findWeakProductionConfig } from './config';
 import connectDatabase from './config/database';
 import routes from './routes';
 import { errorHandler, notFound } from './middleware/errorHandler';
@@ -18,6 +18,7 @@ import { responseSanitizationMiddleware, requestLoggingMiddleware } from './midd
 import { auditAccessDenied } from './middleware/auditAccessDenied';
 import { ipFilterMiddleware } from './middleware/ipFilter';
 import { attackPatternMiddleware } from './middleware/attackPatternMiddleware';
+import { queryPayloadGuard, bodyPayloadGuard } from './middleware/payloadGuard';
 import { ipReputationMiddleware } from './middleware/ipReputationMiddleware';
 import { uaBlockingMiddleware } from './middleware/uaBlockingMiddleware';
 import { geoBlockMiddleware } from './middleware/geoBlockMiddleware';
@@ -54,6 +55,13 @@ try {
   // (matches the crash/exit handlers below).
   logger.error('Startup error (validateEnv):', err);
   console.error('STARTUP ERROR (validateEnv):', err.message);
+  process.exit(1);
+}
+
+const weakConfig = findWeakProductionConfig();
+weakConfig.forEach((problem) => logger.error(`[Security config] ${problem}`));
+if (weakConfig.length > 0 && process.env.SECURITY_STRICT_BOOT === 'true') {
+  console.error('STARTUP REFUSED (SECURITY_STRICT_BOOT):', weakConfig.join('; '));
   process.exit(1);
 }
 
@@ -184,6 +192,11 @@ app.post(
   asyncHandler(emergencyUnblock)
 );
 
+// The API host is never indexable. Served early so crawlers don't earn 404 strikes.
+app.get('/robots.txt', (_req, res) => {
+  res.type('text/plain').send('User-agent: *\nDisallow: /\n');
+});
+
 // Passkey discovery endpoint. Browsers and password managers automatically probe
 // this well-known path to learn whether the site supports passkeys (WebAuthn) and
 // where users enroll/manage them. Registered EARLY (before security middleware) so
@@ -227,6 +240,9 @@ app.use(uaBlockingMiddleware);
 // ✅ SECURITY: Optional country allow/deny (FirewallConfig geo_block; off by default)
 app.use(geoBlockMiddleware);
 
+// ✅ SECURITY: Reject injection / RCE syntax in query strings
+app.use(queryPayloadGuard);
+
 // Request ID for traceability
 app.use(requestId);
 
@@ -241,6 +257,9 @@ app.use(
     replaceWith: '_',
   })
 );
+
+// ✅ SECURITY: Reject code-execution syntax in parsed bodies
+app.use(bodyPayloadGuard);
 
 // Compression middleware
 app.use(compression());

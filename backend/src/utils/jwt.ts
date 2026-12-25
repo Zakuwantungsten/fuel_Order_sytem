@@ -31,6 +31,10 @@ export const verifyRefreshToken = (token: string): JWTPayload => {
   return jwt.verify(token, config.jwtRefreshSecret) as JWTPayload;
 };
 
+/** True when a token was issued before the credential it was based on changed. */
+export const isIssuedBefore = (token: { iat?: number }, changedAt?: Date | null): boolean =>
+  !!changedAt && typeof token.iat === 'number' && token.iat * 1000 < new Date(changedAt).getTime();
+
 /**
  * Generate both access and refresh tokens.
  * @param accessExpiry  - Optional access token TTL override from SystemConfig (e.g. '2h').

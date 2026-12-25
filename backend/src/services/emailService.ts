@@ -567,18 +567,19 @@ class EmailService {
       const extra = process.env.SECURITY_ALERT_EMAIL
         ? [process.env.SECURITY_ALERT_EMAIL]
         : [];
-      const recipients = [...superAdmins.map((a) => a.email), ...extra];
+      const recipients = [...new Set([...superAdmins.map((a) => a.email), ...extra])];
 
       await this.dispatchMail({
         from: `"${this.fromName} - Security" <${this.fromAddress}>`,
         to: recipients,
-        subject: `Security Digest (${digest.periodLabel}) — ${digest.totalBlocks} block(s), ${digest.scannerAlerts} scanner alert(s), ${digest.criticalAlerts} critical`,
+        subject: `Security Digest (${digest.periodLabel}) — ${digest.blockedRequests} attack(s) refused, ${digest.totalBlocks} new ban(s), ${digest.criticalAlerts} critical`,
         html: this.generateSecurityDigestEmail(digest),
       });
 
       logger.info(`Security digest email sent to ${recipients.length} recipient(s)`);
     } catch (error) {
       logger.error('Failed to send security digest email:', error);
+      throw error; // surface as a failed run in the Cron Job Manager
     }
   }
 
@@ -1050,7 +1051,7 @@ class EmailService {
       auto_escalation: 'Auto-escalation',
     };
     const fmt = (dt: Date) => new Date(dt).toLocaleString();
-    const headerColor = d.criticalAlerts > 0 ? '#dc2626' : (d.totalBlocks > 0 ? '#f97316' : '#10b981');
+    const headerColor = d.criticalAlerts > 0 ? '#dc2626' : (d.blockedRequests > 0 || d.totalBlocks > 0 ? '#f97316' : '#10b981');
 
     const reasonRows = d.byReason.length
       ? d.byReason
@@ -1059,13 +1060,37 @@ class EmailService {
               `<tr><td style="padding:6px 10px;border-bottom:1px solid #eee">${reasonLabels[r.reason] || r.reason}</td><td style="padding:6px 10px;border-bottom:1px solid #eee;text-align:right;font-weight:bold">${r.count}</td></tr>`,
           )
           .join('')
-      : `<tr><td colspan="2" style="padding:10px;color:#6b7280">No blocks in this period.</td></tr>`;
+      : `<tr><td colspan="2" style="padding:10px;color:#6b7280">No new bans in this period.</td></tr>`;
 
-    const ipRows = d.topIPs.length
-      ? d.topIPs
+    const detectionLabels: Record<string, string> = {
+      path_blocked: 'Malicious paths & payloads',
+      ip_blocked: 'Repeat visits from banned IPs',
+      honeypot_hit: 'Honeypot hits',
+      ua_blocked: 'Scanner tools (user-agent)',
+      suspicious_404: '404 probing',
+      rate_limited: 'Rate limit exceeded',
+      auth_failure: 'Failed sign-ins',
+      jwt_failure: 'Invalid tokens',
+      csrf_failure: 'CSRF failures',
+    };
+    // IPs and alert titles come from request data — escape before putting them in HTML.
+    const esc = (s: string) =>
+      String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+    const detectionRows = d.detections.length
+      ? d.detections
           .map(
-            (ip) =>
-              `<tr><td style="padding:6px 10px;border-bottom:1px solid #eee;font-family:monospace">${ip.ip}</td><td style="padding:6px 10px;border-bottom:1px solid #eee">${reasonLabels[ip.reason] || ip.reason}</td><td style="padding:6px 10px;border-bottom:1px solid #eee;text-align:right;font-weight:bold">${ip.count}</td></tr>`,
+            (x) =>
+              `<tr><td style="padding:6px 10px;border-bottom:1px solid #eee">${detectionLabels[x.type] || esc(x.type)}</td><td style="padding:6px 10px;border-bottom:1px solid #eee;text-align:right;font-weight:bold">${x.count}</td></tr>`,
+          )
+          .join('')
+      : `<tr><td colspan="2" style="padding:10px;color:#6b7280">Nothing detected in this period.</td></tr>`;
+
+    const ipRows = d.topSources.length
+      ? d.topSources
+          .map(
+            (s) =>
+              `<tr><td style="padding:6px 10px;border-bottom:1px solid #eee;font-family:monospace">${esc(s.ip)}</td><td style="padding:6px 10px;border-bottom:1px solid #eee">${s.types.map((t) => detectionLabels[t] || esc(t)).join(', ')}</td><td style="padding:6px 10px;border-bottom:1px solid #eee;text-align:right;font-weight:bold">${s.requests}</td></tr>`,
           )
           .join('')
       : `<tr><td colspan="3" style="padding:10px;color:#6b7280">—</td></tr>`;
@@ -1074,18 +1099,22 @@ class EmailService {
       ? d.openCritical
           .map(
             (a) =>
-              `<li style="margin-bottom:6px"><span style="font-weight:bold;color:${a.severity === 'critical' ? '#dc2626' : '#f97316'}">[${a.severity.toUpperCase()}]</span> ${a.title} <span style="color:#9ca3af;font-size:12px">— ${fmt(a.createdAt)}</span></li>`,
+              `<li style="margin-bottom:6px"><span style="font-weight:bold;color:${a.severity === 'critical' ? '#dc2626' : '#f97316'}">[${a.severity.toUpperCase()}]</span> ${esc(a.title)} <span style="color:#9ca3af;font-size:12px">— ${fmt(a.createdAt)}</span></li>`,
           )
           .join('')
       : `<li style="color:#10b981">No unresolved critical/high alerts — nothing needs your attention.</li>`;
 
-    const clarityNote =
-      d.scannerAlerts > 0 && d.scannerBlocks === 0
-        ? `<p style="margin:0 0 16px;padding:12px;background:#fff7ed;border-left:4px solid #f97316;border-radius:4px;color:#9a3412;font-size:13px;line-height:1.5">
-            <strong>Note:</strong> ${d.scannerAlerts} scanner alert(s) were raised, but no scanner IPs were banned this period
-            (e.g. trusted/admin egress, IP blocking disabled, or alert-only mode). Review the open items below.
+    const disabled = d.protections.filter((p) => !p.enabled).map((p) => p.name);
+    const protectionNote = disabled.length
+      ? `<p style="margin:0 0 16px;padding:12px;background:#fef2f2;border-left:4px solid #dc2626;border-radius:4px;color:#991b1b;font-size:13px;line-height:1.5">
+            <strong>Switched off:</strong> ${disabled.join(', ')}. The figures below are incomplete while this is off.
           </p>`
-        : '';
+      : '';
+    const tile = (value: number, label: string, color = '#1f2937') =>
+      `<div style="flex:1;min-width:110px;background:white;padding:14px;border-radius:8px;text-align:center">
+              <div style="font-size:26px;font-weight:bold;color:${color}">${value}</div>
+              <div style="color:#6b7280;font-size:12px">${label}</div>
+            </div>`;
 
     return `
       <div style="font-family:Arial,sans-serif;max-width:640px;margin:0 auto;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden">
@@ -1094,34 +1123,23 @@ class EmailService {
           <p style="margin:6px 0 0;opacity:0.9">${d.periodLabel} — ${fmt(d.since)} → ${fmt(d.until)}</p>
         </div>
         <div style="padding:24px;background:#f9fafb">
-          ${clarityNote}
+          ${protectionNote}
           <div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap">
-            <div style="flex:1;min-width:110px;background:white;padding:14px;border-radius:8px;text-align:center">
-              <div style="font-size:26px;font-weight:bold;color:#1f2937">${d.totalBlocks}</div>
-              <div style="color:#6b7280;font-size:12px">IPs blocked</div>
-            </div>
-            <div style="flex:1;min-width:110px;background:white;padding:14px;border-radius:8px;text-align:center">
-              <div style="font-size:26px;font-weight:bold;color:#1f2937">${d.uniqueIPs}</div>
-              <div style="color:#6b7280;font-size:12px">Unique blocked IPs</div>
-            </div>
-            <div style="flex:1;min-width:110px;background:white;padding:14px;border-radius:8px;text-align:center">
-              <div style="font-size:26px;font-weight:bold;color:#ea580c">${d.scannerBlocks}</div>
-              <div style="color:#6b7280;font-size:12px">Scanner bans</div>
-            </div>
-            <div style="flex:1;min-width:110px;background:white;padding:14px;border-radius:8px;text-align:center">
-              <div style="font-size:26px;font-weight:bold;color:#2563eb">${d.scannerAlerts}</div>
-              <div style="color:#6b7280;font-size:12px">Scanner alerts</div>
-            </div>
-            <div style="flex:1;min-width:110px;background:white;padding:14px;border-radius:8px;text-align:center">
-              <div style="font-size:26px;font-weight:bold;color:${d.criticalAlerts > 0 ? '#dc2626' : '#10b981'}">${d.criticalAlerts}</div>
-              <div style="color:#6b7280;font-size:12px">Critical alerts</div>
-            </div>
+            ${tile(d.blockedRequests, 'Attacks refused', '#ea580c')}
+            ${tile(d.totalBlocks, 'New IP bans')}
+            ${tile(d.activeBans, 'Bans in force')}
+            ${tile(d.highAlerts, 'High alerts', d.highAlerts > 0 ? '#f97316' : '#10b981')}
+            ${tile(d.criticalAlerts, 'Critical alerts', d.criticalAlerts > 0 ? '#dc2626' : '#10b981')}
           </div>
           <p style="margin:0 0 16px;color:#6b7280;font-size:12px;line-height:1.4">
-            <strong>IPs blocked</strong> = ban records created.
-            <strong>Scanner alerts</strong> = honeypot / path / 404 / UA detections (separate from bans).
-            Auth-related bans this period: <strong>${d.authBlocks}</strong>.
+            <strong>Attacks refused</strong> counts every blocked request, including repeat visits from IPs banned earlier.
+            <strong>New IP bans</strong> counts only IPs banned in this period (${d.scannerBlocks} scanner, ${d.authBlocks} sign-in or manual).
           </p>
+
+          <div style="background:white;padding:16px;border-radius:8px;margin-bottom:16px">
+            <h3 style="margin:0 0 10px;color:#1f2937">What was detected</h3>
+            <table style="width:100%;border-collapse:collapse;font-size:14px">${detectionRows}</table>
+          </div>
 
           <div style="background:white;padding:16px;border-radius:8px;margin-bottom:16px">
             <h3 style="margin:0 0 10px;color:#1f2937">Needs your attention</h3>
@@ -1129,12 +1147,12 @@ class EmailService {
           </div>
 
           <div style="background:white;padding:16px;border-radius:8px;margin-bottom:16px">
-            <h3 style="margin:0 0 10px;color:#1f2937">Blocks by reason</h3>
+            <h3 style="margin:0 0 10px;color:#1f2937">New bans by reason</h3>
             <table style="width:100%;border-collapse:collapse;font-size:14px">${reasonRows}</table>
           </div>
 
           <div style="background:white;padding:16px;border-radius:8px">
-            <h3 style="margin:0 0 10px;color:#1f2937">Top offending IPs</h3>
+            <h3 style="margin:0 0 10px;color:#1f2937">Busiest sources</h3>
             <table style="width:100%;border-collapse:collapse;font-size:14px">${ipRows}</table>
           </div>
 

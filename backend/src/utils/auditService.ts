@@ -1,6 +1,7 @@
 import { AuditLog, computeAuditHash } from '../models/AuditLog';
 import { AuditAction, AuditSeverity, AuditOutcome } from '../types';
 import logger from './logger';
+import { sanitizeRegexInput } from './sanitize';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Core log record shape accepted by AuditService.log()
@@ -295,7 +296,7 @@ export class AuditService {
         filter.resourceType = options.resourceType;
       }
     }
-    if (options.username)      filter.username      = new RegExp(options.username, 'i');
+    if (options.username)      filter.username      = new RegExp(sanitizeRegexInput(String(options.username)), 'i');
     if (options.severity)      filter.severity      = options.severity;
     if (options.outcome)       filter.outcome       = options.outcome;
     if (options.correlationId) filter.correlationId = options.correlationId;

@@ -219,6 +219,8 @@ export interface IUser {
   lastLogin?: Date;
   mustChangePassword?: boolean;
   passwordResetAt?: Date;
+  /** Tokens issued before this moment are rejected */
+  passwordChangedAt?: Date;
   theme?: 'light' | 'dark';
   refreshToken?: string;
   resetPasswordToken?: string;

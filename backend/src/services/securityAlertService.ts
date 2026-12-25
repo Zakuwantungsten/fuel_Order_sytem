@@ -26,6 +26,7 @@ import {
 } from '../models/SecurityAlert';
 import { SecurityIncident } from '../models/SecurityIncident';
 import { BlockedIP } from '../models/BlockedIP';
+import { SecurityEvent } from '../models/SecurityEvent';
 
 /* ───────── Types ───────── */
 
@@ -60,6 +61,15 @@ export interface SecurityDigest {
   /** HIGH alerts from scanner activity (may exceed blocks if exempt IPs) */
   scannerAlerts: number;
   openCritical: { title: string; severity: string; createdAt: Date }[];
+  /** Requests refused in the period, including repeats from already-banned IPs */
+  blockedRequests: number;
+  /** Security events in the period, by type */
+  detections: { type: string; count: number }[];
+  /** Busiest hostile sources in the period, whether banned now or earlier */
+  topSources: { ip: string; requests: number; types: string[] }[];
+  /** Bans in force right now, whenever they were created */
+  activeBans: number;
+  protections: { name: string; enabled: boolean }[];
   hasActivity: boolean;
 }
 
@@ -345,6 +355,29 @@ class SecurityAlertService {
       .sort((a, b) => b.count - a.count)
       .slice(0, 10);
 
+    // Scanner bans are permanent, so a returning scanner creates no new ban record —
+    // it only shows up as refused requests in SecurityEvent. Counting new bans alone
+    // makes the digest drift to 0 while attacks continue.
+    const inPeriod = { timestamp: { $gte: since, $lte: until } };
+    const [blockedRequests, eventsByType, eventsByIp, activeBans] = await Promise.all([
+      SecurityEvent.countDocuments({ ...inPeriod, blocked: true }),
+      SecurityEvent.aggregate([
+        { $match: inPeriod },
+        { $group: { _id: '$eventType', count: { $sum: 1 } } },
+        { $sort: { count: -1 } },
+      ]),
+      SecurityEvent.aggregate([
+        { $match: { ...inPeriod, blocked: true } },
+        { $group: { _id: '$ip', requests: { $sum: 1 }, types: { $addToSet: '$eventType' } } },
+        { $sort: { requests: -1 } },
+        { $limit: 10 },
+      ]),
+      BlockedIP.countDocuments({
+        isActive: true,
+        $or: [{ expiresAt: null }, { expiresAt: { $gt: until } }],
+      }),
+    ]);
+
     const [criticalAlerts, highAlerts, scannerAlerts, openCriticalDocs] = await Promise.all([
       SecurityAlert.countDocuments({ createdAt: { $gte: since }, severity: 'critical' }),
       SecurityAlert.countDocuments({ createdAt: { $gte: since }, severity: 'high' }),
@@ -390,7 +423,16 @@ class SecurityAlertService {
       highAlerts,
       scannerAlerts,
       openCritical,
-      hasActivity: blocks.length > 0 || criticalAlerts > 0 || highAlerts > 0 || scannerAlerts > 0,
+      blockedRequests,
+      detections: eventsByType.map((e: any) => ({ type: e._id, count: e.count })),
+      topSources: eventsByIp.map((e: any) => ({ ip: e._id, requests: e.requests, types: e.types })),
+      activeBans,
+      protections: [
+        { name: 'IP blocking', enabled: config.securityIpBlocking },
+        { name: 'Path & payload blocking', enabled: config.securityPathBlocking },
+        { name: 'Event logging', enabled: config.securityEventLogging },
+      ],
+      hasActivity: blockedRequests > 0 || blocks.length > 0 || criticalAlerts > 0 || highAlerts > 0 || scannerAlerts > 0,
     };
   }
 

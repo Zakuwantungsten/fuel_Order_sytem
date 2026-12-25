@@ -33,6 +33,7 @@ export const responseSanitizationMiddleware = (
     '/auth/verify-mfa',
     '/auth/activate-account',
     '/auth/first-login-password',
+    '/auth/change-password',
     '/auth/setup-mfa/generate',
     '/auth/setup-mfa/verify',
     '/auth/setup-mfa/email/send',

@@ -45,7 +45,7 @@ const setupDriverCredentials = async () => {
       }
 
       // Generate a random 4-digit PIN
-      const pin = Math.floor(1000 + Math.random() * 9000).toString();
+      const pin = crypto.randomInt(1000, 10000).toString();
 
       // Create driver credential
       const credential = await DriverCredential.create({

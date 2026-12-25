@@ -1844,7 +1844,10 @@ export const authAPI = {
   },
 
   changePassword: async (data: { currentPassword: string; newPassword: string }): Promise<void> => {
-    await apiClient.post('/auth/change-password', data);
+    const response = await apiClient.post('/auth/change-password', data);
+    // Changing the password revokes every earlier token, including this tab's.
+    const accessToken = response.data?.data?.accessToken;
+    if (accessToken) sessionStorage.setItem('fuel_order_token', accessToken);
   },
 
   forgotPassword: async (email: string): Promise<{ message: string }> => {

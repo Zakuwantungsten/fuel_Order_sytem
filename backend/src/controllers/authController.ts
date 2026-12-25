@@ -6,7 +6,7 @@ import UserMFA from '../models/UserMFA';
 import LoginActivity from '../models/LoginActivity';
 import { KnownDevice } from '../models/KnownDevice';
 import { ApiError } from '../middleware/errorHandler';
-import { generateTokens, verifyRefreshToken, logger, createDriverUserId } from '../utils';
+import { generateTokens, verifyRefreshToken, isIssuedBefore, logger, createDriverUserId } from '../utils';
 import { AuditService } from '../utils/auditService';
 import AnomalyDetectionService from '../utils/anomalyDetectionService';
 import { AuthRequest, invalidateAuthUserCache } from '../middleware/auth';
@@ -34,6 +34,16 @@ function refreshCookieOptions(maxAgeDays: number): object {
     // It will still NOT be sent to unrelated origins — httpOnly + CSRF provide the real protection.
     path: '/api',
   };
+}
+
+/**
+ * Spend the same bcrypt time on unknown usernames as on real ones, so response
+ * timing does not reveal which accounts exist.
+ */
+let dummyHash: Promise<string> | null = null;
+async function burnPasswordCheck(password: string): Promise<void> {
+  dummyHash ??= bcrypt.hash(crypto.randomBytes(16).toString('hex'), 12);
+  await bcrypt.compare(password, await dummyHash);
 }
 
 /** Helper: parses UA for browser/os/deviceType */
@@ -465,13 +475,35 @@ export const login = async (req: AuthRequest, res: Response): Promise<void> => {
           req.ip,
           req.get('user-agent')
         );
-        throw new ApiError(401, 'Invalid truck number or inactive driver account.');
+        throw new ApiError(401, 'Invalid truck number or PIN. Please check your credentials and try again.');
+      }
+
+      // A 4-digit PIN needs a per-truck lockout: per-IP limits alone don't stop
+      // guessing spread across many addresses.
+      if (driverCredential.lockedUntil && driverCredential.lockedUntil > new Date()) {
+        const minutesLeft = Math.ceil((driverCredential.lockedUntil.getTime() - Date.now()) / 60000);
+        throw new ApiError(403, `Account temporarily locked due to too many failed attempts. Try again in ${minutesLeft} minute${minutesLeft === 1 ? '' : 's'}.`);
       }
 
       // Verify PIN
       const isPinValid = await driverCredential.comparePin(password);
 
       if (!isPinValid) {
+        const pinMaxAttempts = sessionConfig?.systemSettings?.session?.maxLoginAttempts ?? 5;
+        const pinLockMinutes = sessionConfig?.systemSettings?.session?.lockoutDuration ?? 15;
+        // Atomic $inc so parallel guesses cannot share one count.
+        const attempt = await DriverCredential.findByIdAndUpdate(
+          driverCredential._id,
+          { $inc: { failedLoginAttempts: 1 } },
+          { new: true },
+        ).select('failedLoginAttempts');
+        if ((attempt?.failedLoginAttempts ?? 0) >= pinMaxAttempts) {
+          await DriverCredential.updateOne(
+            { _id: driverCredential._id },
+            { $set: { failedLoginAttempts: 0, lockedUntil: new Date(Date.now() + pinLockMinutes * 60 * 1000) } },
+          );
+        }
+
         // Log failed login attempt
         await AuditService.logLogin(
           username,
@@ -487,11 +519,13 @@ export const login = async (req: AuthRequest, res: Response): Promise<void> => {
           req.get('user-agent')
         );
         
-        throw new ApiError(401, 'Invalid PIN. Please check your credentials and try again.');
+        throw new ApiError(401, 'Invalid truck number or PIN. Please check your credentials and try again.');
       }
 
       // Update last login
       driverCredential.lastLogin = new Date();
+      driverCredential.failedLoginAttempts = 0;
+      driverCredential.lockedUntil = undefined;
       await driverCredential.save();
 
       // Use the actual truck number from the credential (database format)
@@ -565,6 +599,7 @@ export const login = async (req: AuthRequest, res: Response): Promise<void> => {
     const user = await User.findOne({ username, isDeleted: false }).select('+password');
 
     if (!user) {
+      await burnPasswordCheck(password);
       // Log failed login attempt
       await AuditService.logLogin(
         username,
@@ -582,16 +617,6 @@ export const login = async (req: AuthRequest, res: Response): Promise<void> => {
       
       // Generic message — do NOT reveal whether the username exists (prevents user enumeration)
       throw new ApiError(401, 'Invalid username or password. Please check your credentials and try again.');
-    }
-
-    // Check if user is banned
-    if (user.isBanned) {
-      throw new ApiError(403, `Your account has been banned. Reason: ${user.bannedReason || 'Violation of terms'}. Please contact administrator.`);
-    }
-
-    // Check if user is active
-    if (!user.isActive) {
-      throw new ApiError(403, 'Your account has been deactivated. Please contact administrator.');
     }
 
     // Session config already loaded above — extract lockout and single-session settings
@@ -637,6 +662,17 @@ export const login = async (req: AuthRequest, res: Response): Promise<void> => {
       }
       // Generic message — identical to the unknown-username case to prevent user enumeration
       throw new ApiError(401, 'Invalid username or password. Please check your credentials and try again.');
+    }
+
+    // Account status is only revealed to someone who knows the password.
+    // Check if user is banned
+    if (user.isBanned) {
+      throw new ApiError(403, `Your account has been banned. Reason: ${user.bannedReason || 'Violation of terms'}. Please contact administrator.`);
+    }
+
+    // Check if user is active
+    if (!user.isActive) {
+      throw new ApiError(403, 'Your account has been deactivated. Please contact administrator.');
     }
 
     // Reset failed login tracking on successful authentication (Gap 4)
@@ -1473,6 +1509,10 @@ export const refreshToken = async (req: AuthRequest, res: Response): Promise<voi
         throw new ApiError(401, 'Invalid refresh token');
       }
 
+      if (isIssuedBefore(decoded as { iat?: number }, driverCredential.pinChangedAt)) {
+        throw new ApiError(401, 'Invalid refresh token');
+      }
+
       if (driverCredential.refreshToken !== hashedToken) {
         // Token reuse detected — revoke driver session (Gap 3)
         driverCredential.refreshToken = undefined;
@@ -1505,7 +1545,10 @@ export const refreshToken = async (req: AuthRequest, res: Response): Promise<voi
       throw new ApiError(401, 'Invalid refresh token');
     }
  
-    if (user.isDeleted || user.isBanned || !user.isActive) {
+    if (
+      user.isDeleted || user.isBanned || !user.isActive ||
+      isIssuedBefore(decoded as { iat?: number }, user.passwordChangedAt)
+    ) {
       throw new ApiError(401, 'Invalid refresh token');
     }
 
@@ -1742,7 +1785,24 @@ export const changePassword = async (req: AuthRequest, res: Response): Promise<v
     user.mustChangePassword = false;
     user.passwordResetAt = undefined;
     user.pendingActivation = false; // Belt-and-suspenders: ensure pending clears on any password change
+
+    // The save below revokes every existing token, so hand this device a fresh pair
+    // (same lifetimes as login) — other devices must sign in again.
+    const sessionConfig = await SystemConfig.findOne({ configType: 'system_settings' });
+    const jwtExpiryHours = sessionConfig?.systemSettings?.session?.jwtExpiry;
+    const refreshExpiryDays = sessionConfig?.systemSettings?.session?.refreshTokenExpiry;
+    const isMobileClient = (req.get('user-agent') || '').includes('FuelOrderMobile');
+    const { accessToken, refreshToken } = generateTokens(
+      { userId: user._id.toString(), username: user.username, role: user.role },
+      jwtExpiryHours ? `${jwtExpiryHours}h` : undefined,
+      isMobileClient ? '365d' : refreshExpiryDays ? `${refreshExpiryDays}d` : undefined,
+    );
+    user.refreshToken = crypto.createHash('sha256').update(refreshToken).digest('hex');
     await user.save();
+
+    if ((req.cookies as any)?.fuel_order_refresh) {
+      res.cookie('fuel_order_refresh', refreshToken, refreshCookieOptions(refreshExpiryDays ?? 30));
+    }
 
     // Drop the cached auth snapshot so the expiry check sees the new state immediately
     invalidateAuthUserCache(user._id);
@@ -1755,6 +1815,7 @@ export const changePassword = async (req: AuthRequest, res: Response): Promise<v
     res.status(200).json({
       success: true,
       message: 'Password changed successfully',
+      data: { accessToken, refreshToken },
     });
   } catch (error: any) {
     throw error;

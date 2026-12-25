@@ -19,6 +19,10 @@ export interface IDriverCredential extends Document {
   phoneNumber?: string; // ✅ Encrypted at rest
   isActive: boolean;
   lastLogin?: Date;
+  failedLoginAttempts?: number;
+  lockedUntil?: Date;
+  /** Tokens issued before this moment are rejected */
+  pinChangedAt?: Date;
   createdBy: string;
   createdAt: Date;
   updatedAt: Date;
@@ -56,6 +60,16 @@ const driverCredentialSchema = new Schema<IDriverCredential>(
     lastLogin: {
       type: Date,
     },
+    failedLoginAttempts: {
+      type: Number,
+      default: 0,
+    },
+    lockedUntil: {
+      type: Date,
+    },
+    pinChangedAt: {
+      type: Date,
+    },
     refreshToken: {
       type: String,
       select: false,
@@ -74,6 +88,11 @@ const driverCredentialSchema = new Schema<IDriverCredential>(
 driverCredentialSchema.pre('save', async function (next) {
   if (!this.isModified('pin')) {
     return next();
+  }
+
+  // See User.passwordChangedAt — revokes sessions opened with the old PIN.
+  if (!this.isNew) {
+    this.pinChangedAt = new Date((Math.floor(Date.now() / 1000) - 1) * 1000);
   }
 
   try {

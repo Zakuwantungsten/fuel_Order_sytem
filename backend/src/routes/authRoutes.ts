@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { authController, passkeyController } from '../controllers';
 import { asyncHandler } from '../middleware/errorHandler';
-import { authenticate } from '../middleware/auth';
+import { authenticate, authorize } from '../middleware/auth';
 import { userValidation } from '../middleware/validation';
 import { validate } from '../utils/validate';
 import {
@@ -14,10 +14,13 @@ import {
 
 const router = Router();
 
-// Public routes with strict rate limiting
+// Creating accounts is an admin action. This route honours `role` from the body, so it
+// must never be public — it would let anyone mint a super_admin.
 router.post(
   '/register', 
   registrationRateLimiter,
+  authenticate,
+  authorize('super_admin'),
   userValidation.register, 
   validate, 
   asyncHandler(authController.register)

@@ -2,7 +2,7 @@ import { Response } from 'express';
 import { FleetSnapshot, TruckPosition, Checkpoint, DeliveryOrder, FuelRecord } from '../models';
 import { ApiError } from '../middleware/errorHandler';
 import { AuthRequest } from '../middleware/auth';
-import { logger } from '../utils';
+import { logger, sanitizeRegexInput } from '../utils';
 import { AuditService } from '../utils/auditService';
 import { emitDataChange } from '../services/websocket';
 import { fleetReportParser } from '../services/fleetReportParser';
@@ -248,11 +248,11 @@ export const getTruckPositions = async (req: AuthRequest, res: Response): Promis
     }
 
     if (fleetGroup) {
-      query.fleetGroup = new RegExp(fleetGroup.toString(), 'i');
+      query.fleetGroup = new RegExp(sanitizeRegexInput(String(fleetGroup)), 'i');
     }
 
     if (search) {
-      query.truckNo = new RegExp(search.toString(), 'i');
+      query.truckNo = new RegExp(sanitizeRegexInput(String(search)), 'i');
     }
 
     const positions = await TruckPosition.find(query).sort({ checkpointOrder: 1, truckNo: 1 });

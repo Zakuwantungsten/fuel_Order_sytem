@@ -3215,7 +3215,7 @@ export const getDeliveryOrdersByTruck = async (req: AuthRequest, res: Response):
     const { truckNo } = req.params;
 
     const deliveryOrders = await DeliveryOrder.find({
-      truckNo: { $regex: truckNo, $options: 'i' },
+      truckNo: { $regex: sanitizeRegexInput(truckNo), $options: 'i' },
       isDeleted: false,
     }).sort({ date: -1 });
 

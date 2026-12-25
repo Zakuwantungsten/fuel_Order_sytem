@@ -19,6 +19,8 @@ services:
     depends_on:
       - backend
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
 
   # ── Backend — Node/Express/TypeScript API ─────────────────
   backend:
@@ -28,6 +30,8 @@ services:
     ports:
       - "5000:5000"
     env_file: ./backend/.env
+    cap_drop:
+      - ALL
     environment:
       # These override whatever is in .env for Docker networking
       - NODE_ENV=${NODE_ENV:-development}
@@ -38,6 +42,8 @@ services:
       redis:
         condition: service_healthy
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:5000/api/health"]
       interval: 30s
@@ -67,6 +73,8 @@ services:
       --bind 0.0.0.0
       --protected-mode yes
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     healthcheck:
       test: ["CMD-SHELL", "redis-cli -a $$REDIS_PASSWORD --no-auth-warning ping"]
       interval: 10s

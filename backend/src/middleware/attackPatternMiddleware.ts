@@ -17,6 +17,7 @@ import logger from '../utils/logger';
 import BlocklistService from '../services/blocklistService';
 import { securityLogService } from '../services/securityLogService';
 import { securityAlertService } from '../services/securityAlertService';
+import { normalizeRequestPath } from '../utils/normalizeRequestPath';
 import { FirewallPathRule } from '../models/FirewallPathRule';
 
 // ─── Default blocked path patterns ───────────────────────────────────────────
@@ -79,6 +80,25 @@ const DEFAULT_BLOCKED_PATTERNS: RegExp[] = [
   /\/composer\.json$/i,
   /\/Gemfile$/i,
   /\/tsconfig\.json$/,
+
+  // Secrets at any depth, other VCS, agent/IDE/cloud/package-manager credentials
+  /\/\.env/,
+  /\/\.git(\/|$)/,
+  /^\/\.(svn|hg)(\/|$)/,
+  /\/\.(claude|codex|cursor|kube|gcloud)(\/|$)/,
+  /\/\.claude\.json/,
+  /\/\.(npmrc|netrc|dockercfg|dockerenv)$/,
+  /\/id_(rsa|dsa|ecdsa|ed25519)/,
+  /\/(credentials|secrets?)\.(json|ya?ml|env)$/,
+  /^\/(__env\.js|config\.env)/,
+
+  // PHP of any kind, framework debug panels
+  /\.php(\/|$)/,
+  /^\/(_ignition|_wdt|__debug__|telescope|horizon)(\/|$)/,
+  /^\/@vite\//,
+
+  // Backups and database dumps
+  /\.(bak|backup|old|orig|swp|sqlite|dump|tar|tgz|gz|zip|7z|rar)$/,
 ];
 
 // ─── Env extras ──────────────────────────────────────────────────────────────
@@ -138,7 +158,10 @@ export function reloadBlockPatterns(): void {
 
 function isHardcodedBlockedPath(requestPath: string): boolean {
   const lowerPath = requestPath.toLowerCase();
-  return getHardcodedBlockedPatterns().some(pattern => pattern.test(lowerPath));
+  const normalized = normalizeRequestPath(requestPath);
+  return getHardcodedBlockedPatterns().some(
+    pattern => pattern.test(lowerPath) || pattern.test(normalized),
+  );
 }
 
 /** @deprecated use evaluatePathRules — kept for unit tests */
@@ -189,10 +212,12 @@ function matchDbRule(
   action: 'allow' | 'block' | 'log',
 ): CompiledDbRule | null {
   const lower = requestPath.toLowerCase();
+  // Encoded variants must not slip past a block, nor widen an allow.
+  const normalized = action === 'allow' ? lower : normalizeRequestPath(requestPath);
   for (const rule of _dbRules) {
     if (rule.action !== action) continue;
     if (rule.methods.length > 0 && !rule.methods.includes(method.toUpperCase())) continue;
-    if (rule.regex.test(lower) || rule.regex.test(requestPath)) return rule;
+    if (rule.regex.test(lower) || rule.regex.test(requestPath) || rule.regex.test(normalized)) return rule;
   }
   return null;
 }

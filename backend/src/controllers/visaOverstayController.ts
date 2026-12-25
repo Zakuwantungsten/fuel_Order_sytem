@@ -8,6 +8,7 @@ import {
   VisaOverstayBuildRun,
 } from '../models';
 import { ApiError } from '../middleware/errorHandler';
+import { sanitizeRegexInput } from '../utils/sanitize';
 import { AuthRequest } from '../middleware/auth';
 import { emitDataChange } from '../services/websocket';
 
@@ -393,7 +394,7 @@ export const listEntries = async (req: AuthRequest, res: Response): Promise<void
   }
 
   if (search?.trim()) {
-    const q = search.trim();
+    const q = sanitizeRegexInput(search);
     match.$or = [
       { truckNo: { $regex: q, $options: 'i' } },
       { driverName: { $regex: q, $options: 'i' } },
@@ -553,7 +554,7 @@ export const listCases = async (req: AuthRequest, res: Response): Promise<void> 
     }
   }
   if (search?.trim()) {
-    const q = search.trim();
+    const q = sanitizeRegexInput(search);
     query.$or = [
       { truckNo: { $regex: q, $options: 'i' } },
       { driverName: { $regex: q, $options: 'i' } },

@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { useTheme } from '../theme';
 import { apiClient, getApiErrorMessage } from '../api/client';
+import { saveTokens } from '../auth/secureStore';
 
 export default function ChangePasswordModal({
   visible,
@@ -48,7 +49,12 @@ export default function ChangePasswordModal({
     if (next !== confirm) return setError('New passwords do not match.');
     setBusy(true);
     try {
-      await apiClient.post('/auth/change-password', { currentPassword: current, newPassword: next });
+      const res = await apiClient.post('/auth/change-password', { currentPassword: current, newPassword: next });
+      // Changing the password revokes every earlier token, including this device's.
+      const tokens = res.data?.data;
+      if (tokens?.accessToken) {
+        await saveTokens({ accessToken: tokens.accessToken, refreshToken: tokens.refreshToken ?? null });
+      }
       setDone(true);
       setTimeout(close, 1200);
     } catch (e) {

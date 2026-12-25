@@ -19,7 +19,7 @@ import {
 } from '../utils/pendingDoNumber';
 import logger from '../utils/logger';
 import { AuditService } from '../utils/auditService';
-import { buildFuzzyRegex, formatTruckNumber, isTruckNoMatch } from '../utils';
+import { buildFuzzyRegex, formatTruckNumber, isTruckNoMatch, sanitizeRegexInput } from '../utils';
 import type { DeliveryOrderLike } from '../utils/fuelRecordCalculator';
 import { buildImportFuelRecord, buildReturnUpdate } from '../utils/fuelRecordCalculator';
 import { afterJourneyCancelled } from './journeyService';
@@ -1533,7 +1533,7 @@ export async function fetchPendingDoListItems(opts: {
   }
 
   if (opts.truckNo) {
-    query.truckNo = { $regex: opts.truckNo, $options: 'i' };
+    query.truckNo = { $regex: sanitizeRegexInput(String(opts.truckNo)), $options: 'i' };
   }
 
   if (opts.search) {

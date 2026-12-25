@@ -6,6 +6,7 @@
  */
 import { Response, NextFunction } from 'express';
 import { AuthRequest } from '../middleware/auth';
+import { sanitizeRegexInput } from '../utils/sanitize';
 import { KnownDevice } from '../models/KnownDevice';
 import { LoginActivity } from '../models/LoginActivity';
 
@@ -25,7 +26,7 @@ export async function getKnownDevices(req: AuthRequest, res: Response, _next: Ne
     if (req.query.trusted === 'false') filter.trusted = false;
     if (req.query.blocked === 'true') filter.blocked = true;
     if (req.query.search) {
-      const s = req.query.search as string;
+      const s = sanitizeRegexInput(String(req.query.search));
       filter.$or = [
         { username: { $regex: s, $options: 'i' } },
         { browser: { $regex: s, $options: 'i' } },

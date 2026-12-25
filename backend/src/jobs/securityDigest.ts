@@ -37,14 +37,15 @@ export async function runSecurityDigest(): Promise<void> {
   const windowMs = config.securityDigestWindowMs;
   const digest = await securityAlertService.buildDigest(windowMs, periodLabel(windowMs));
 
-  if (!digest.hasActivity) {
-    logger.info('[SecurityDigest] No block/alert activity in period — skipping digest email');
+  // A quiet day still sends by default: silence must mean "broken", never "all clear".
+  if (!digest.hasActivity && !config.securityDigestSendWhenQuiet) {
+    logger.info('[SecurityDigest] No activity in period — skipping digest email');
     return;
   }
 
   await emailService.sendSecurityDigest(digest);
   logger.info(
-    `[SecurityDigest] Sent: ${digest.totalBlocks} block(s) (${digest.scannerBlocks} scanner / ${digest.authBlocks} auth), ` +
+    `[SecurityDigest] Sent: ${digest.blockedRequests} refused request(s), ${digest.totalBlocks} new ban(s) (${digest.scannerBlocks} scanner / ${digest.authBlocks} auth), ` +
       `${digest.uniqueIPs} unique IP(s), ${digest.scannerAlerts} scanner alert(s), ` +
       `${digest.criticalAlerts} critical / ${digest.highAlerts} high`,
   );

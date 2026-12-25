@@ -3,6 +3,7 @@ import { AuthRequest } from '../middleware/auth';
 import { AuditLog } from '../models/AuditLog';
 import { ApiError } from '../middleware/errorHandler';
 import logger from '../utils/logger';
+import { sanitizeRegexInput } from '../utils/sanitize';
 
 /**
  * GET /api/v1/system-admin/config-diff
@@ -31,7 +32,7 @@ export const getConfigChanges = async (req: AuthRequest, res: Response): Promise
       ],
     };
 
-    if (username) filter.username = { $regex: username, $options: 'i' };
+    if (username) filter.username = { $regex: sanitizeRegexInput(String(username)), $options: 'i' };
     if (resourceType) filter.resourceType = resourceType;
     if (from || to) {
       filter.timestamp = {};

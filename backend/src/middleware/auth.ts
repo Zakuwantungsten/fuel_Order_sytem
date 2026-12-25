@@ -5,6 +5,7 @@ import { config } from '../config';
 import { JWTPayload, UserRole } from '../types';
 import { User, DriverCredential } from '../models';
 import logger from '../utils/logger';
+import { isIssuedBefore } from '../utils/jwt';
 import { activeSessionTracker } from '../utils/activeSessionTracker';
 import SecurityEventLogger from '../utils/securityEventLogger';
 import BlocklistService from '../services/blocklistService';
@@ -44,6 +45,7 @@ interface CachedAuthUser {
   isDeleted: boolean;
   isBanned?: boolean;
   passwordResetAt?: Date;
+  passwordChangedAt?: Date;
   createdAt?: Date;
 }
 
@@ -61,7 +63,7 @@ async function getAuthUser(userId: string): Promise<CachedAuthUser | null> {
   if (hit && Date.now() < hit.expiry) return hit.user;
 
   const user = await User.findById(userId)
-    .select('username role isActive isDeleted isBanned passwordResetAt createdAt')
+    .select('username role isActive isDeleted isBanned passwordResetAt passwordChangedAt createdAt')
     .lean<(CachedAuthUser & { _id: unknown }) | null>();
 
   // Negative results are cached too, so a revoked token doesn't hit the DB on
@@ -245,9 +247,9 @@ export const authenticate = async (
       const driverCredential = await DriverCredential.findOne({
         $or: [{ truckNo: rawTruck }, { truckNo: rawTruck.replace(/-/g, ' ') }],
         isActive: true,
-      }).select('_id truckNo');
+      }).select('_id truckNo pinChangedAt');
 
-      if (!driverCredential) {
+      if (!driverCredential || isIssuedBefore(decoded as { iat?: number }, driverCredential.pinChangedAt)) {
         const driverIp = getClientIp(req);
         SecurityEventLogger.logUnauthorized({
           username: decoded.username,
@@ -365,6 +367,15 @@ export const authenticate = async (
       res.status(401).json({
         success: false,
         message: 'User no longer exists or is inactive.',
+      });
+      return;
+    }
+
+    // Password changed since this token was issued — the old session is revoked.
+    if (isIssuedBefore(decoded as { iat?: number }, user.passwordChangedAt)) {
+      res.status(401).json({
+        success: false,
+        message: 'Your password was changed. Please log in again.',
       });
       return;
     }

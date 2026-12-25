@@ -4,6 +4,7 @@ export interface IPendingOTP extends Document {
   userId: mongoose.Types.ObjectId;
   type: 'email' | 'sms' | 'phone_verify';
   hashedOTP: string;
+  attempts: number;
   expiresAt: Date;
   createdAt: Date;
 }
@@ -24,6 +25,10 @@ const PendingOTPSchema = new Schema<IPendingOTP>(
     hashedOTP: {
       type: String,
       required: true,
+    },
+    attempts: {
+      type: Number,
+      default: 0,
     },
     expiresAt: {
       type: Date,

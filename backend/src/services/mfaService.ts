@@ -128,7 +128,7 @@ class MFAService {
     // Upsert: replace any existing pending email OTP for this user
     await PendingOTP.findOneAndUpdate(
       { userId, type: 'email' },
-      { hashedOTP, expiresAt: new Date(Date.now() + 5 * 60 * 1000) },
+      { hashedOTP, attempts: 0, expiresAt: new Date(Date.now() + 5 * 60 * 1000) },
       { upsert: true }
     );
 
@@ -149,7 +149,7 @@ class MFAService {
 
     await PendingOTP.findOneAndUpdate(
       { userId, type: 'sms' },
-      { hashedOTP, expiresAt: new Date(Date.now() + 5 * 60 * 1000) },
+      { hashedOTP, attempts: 0, expiresAt: new Date(Date.now() + 5 * 60 * 1000) },
       { upsert: true }
     );
 
@@ -163,8 +163,17 @@ class MFAService {
    * Verify a pending OTP (email or SMS) stored in MongoDB
    */
   async verifyPendingOTP(userId: string, type: 'email' | 'sms', code: string): Promise<boolean> {
-    const pending = await PendingOTP.findOne({ userId, type });
+    // Count the attempt before comparing, atomically: 5 guesses per code, then it is dead.
+    const pending = await PendingOTP.findOneAndUpdate(
+      { userId, type },
+      { $inc: { attempts: 1 } },
+      { new: true },
+    );
     if (!pending || pending.expiresAt < new Date()) return false;
+    if (pending.attempts > 5) {
+      await PendingOTP.deleteOne({ _id: pending._id });
+      return false;
+    }
 
     const valid = await bcrypt.compare(code, pending.hashedOTP);
     if (valid) {

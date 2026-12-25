@@ -120,7 +120,7 @@ function normalizeTruckNo(truckNo: string): string {
 
 function buildTruckRegex(truckNoNormalized: string): RegExp {
   return new RegExp(
-    `^T?${truckNoNormalized.replace(/^T/, '')}$`.replace(/(\d+)([A-Z]+)/, '$1\\s*$2'),
+    `^T?${sanitizeRegexInput(truckNoNormalized.replace(/^T/, ''))}$`.replace(/(\d+)([A-Z]+)/, '$1\\s*$2'),
     'i'
   );
 }
@@ -946,11 +946,11 @@ export const getAllLPOSummaries = async (req: AuthRequest, res: Response): Promi
     } else {
       // Individual field filters (backward compatibility)
       if (lpoNo) {
-        filter.lpoNo = { $regex: lpoNo, $options: 'i' };
+        filter.lpoNo = { $regex: sanitizeRegexInput(String(lpoNo)), $options: 'i' };
       }
 
       if (station) {
-        filter.station = { $regex: station, $options: 'i' };
+        filter.station = { $regex: sanitizeRegexInput(String(station)), $options: 'i' };
       }
     }
 
@@ -992,7 +992,7 @@ export const getAllLPOSummaries = async (req: AuthRequest, res: Response): Promi
       
       // Apply search filter if present (multi-field search in nested entries)
       if (search) {
-        const regex = new RegExp(search as string, 'i');
+        const regex = new RegExp(sanitizeRegexInput(String(search)), 'i');
         filteredLPOs = filteredLPOs.filter(l => {
           // Search in top-level fields
           if (regex.test(String(l.lpoNo)) || regex.test(l.station || '')) {
@@ -1009,11 +1009,11 @@ export const getAllLPOSummaries = async (req: AuthRequest, res: Response): Promi
       } else {
         // Apply individual filters (backward compatibility)
         if (lpoNo) {
-          const regex = new RegExp(lpoNo as string, 'i');
+          const regex = new RegExp(sanitizeRegexInput(String(lpoNo)), 'i');
           filteredLPOs = filteredLPOs.filter(l => regex.test(String(l.lpoNo)));
         }
         if (station) {
-          const regex = new RegExp(station as string, 'i');
+          const regex = new RegExp(sanitizeRegexInput(String(station)), 'i');
           filteredLPOs = filteredLPOs.filter(l => regex.test(l.station || ''));
         }
       }
@@ -3706,7 +3706,7 @@ export const getDriverLPOEntries = async (req: AuthRequest, res: Response): Prom
 
     // Find all LPOs containing this truck (including cancelled entries)
     // Use case-insensitive regex that allows optional spaces
-    const truckRegexPattern = truckNoNormalized.split('').join('\\s*');
+    const truckRegexPattern = truckNoNormalized.slice(0, 100).split('').map((c) => sanitizeRegexInput(c)).join('\\s*');
     const lpos = await LPOSummary.find({
       'entries.truckNo': new RegExp(`^${truckRegexPattern}$`, 'i'),
       isDeleted: false,
@@ -3783,7 +3783,7 @@ export const getEntryContextsForFuelRecord = async (req: AuthRequest, res: Respo
     if (!truckNo) throw new ApiError(400, 'truckNo is required');
 
     const truckNorm = truckNo.replace(/\s+/g, '').toUpperCase();
-    const truckRegexPattern = truckNorm.split('').join('\\s*');
+    const truckRegexPattern = truckNorm.slice(0, 100).split('').map((c) => sanitizeRegexInput(c)).join('\\s*');
     const doList = [goingDo, returnDo].filter((d) => d && d !== 'NIL' && d !== 'N/A' && d !== 'DA');
 
     const matchEntry: Record<string, any> = {

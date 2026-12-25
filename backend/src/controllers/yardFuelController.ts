@@ -3,7 +3,7 @@ import { YardFuelDispense, FuelRecord } from '../models';
 import { SystemConfig } from '../models/SystemConfig';
 import { ApiError } from '../middleware/errorHandler';
 import { AuthRequest } from '../middleware/auth';
-import { getPaginationParams, createPaginatedResponse, calculateSkip, logger, formatTruckNumber } from '../utils';
+import { getPaginationParams, createPaginatedResponse, calculateSkip, logger, formatTruckNumber, sanitizeRegexInput } from '../utils';
 import { AuditService } from '../utils/auditService';
 import { emitDataChange } from '../services/websocket';
 import { checkAndPromoteStartedJourney } from '../services/journeyService';
@@ -41,6 +41,10 @@ async function getTimeLimitDateFilter(yard: string): Promise<Record<string, any>
   }
 }
 
+/** The only fields a client may set. Links, status, rejection and history are server-owned. */
+const pickClientFields = (body: any, fields: string[]): Record<string, unknown> =>
+  Object.fromEntries(fields.filter((f) => body?.[f] !== undefined).map((f) => [f, body[f]]));
+
 /**
  * Get all yard fuel dispenses with pagination and filters
  */
@@ -59,7 +63,7 @@ export const getAllYardFuelDispenses = async (req: AuthRequest, res: Response): 
     }
 
     if (truckNo) {
-      filter.truckNo = { $regex: truckNo, $options: 'i' };
+      filter.truckNo = { $regex: sanitizeRegexInput(String(truckNo)), $options: 'i' };
     }
 
     if (yard) {
@@ -148,7 +152,7 @@ export const createYardFuelDispense = async (req: AuthRequest, res: Response): P
     }
 
     const yardFuelDispense = await YardFuelDispense.create({
-      ...req.body,
+      ...pickClientFields(req.body, ['date', 'truckNo', 'liters', 'notes']),
       yard,
       enteredBy: req.user?.username || 'system',
       timestamp: new Date(),
@@ -186,7 +190,7 @@ export const createYardFuelDispense = async (req: AuthRequest, res: Response): P
       
       // Build query with optional time limit
       const fuelRecordQuery: any = {
-        truckNo: { $regex: new RegExp(`^${truckNo}$`, 'i') },
+        truckNo: { $regex: new RegExp(`^${sanitizeRegexInput(String(truckNo))}$`, 'i') },
         isDeleted: false,
         isCancelled: false,
       };
@@ -256,7 +260,7 @@ export const createYardFuelDispense = async (req: AuthRequest, res: Response): P
       } else {
         // Check if cancelled records exist to provide better diagnostics
         const cancelledRecordCount = await FuelRecord.countDocuments({
-          truckNo: { $regex: new RegExp(`^${truckNo}$`, 'i') },
+          truckNo: { $regex: new RegExp(`^${sanitizeRegexInput(String(truckNo))}$`, 'i') },
           isDeleted: false,
           isCancelled: true,
         });
@@ -345,7 +349,7 @@ export const updateYardFuelDispense = async (req: AuthRequest, res: Response): P
 
     const yardFuelDispense = await YardFuelDispense.findOneAndUpdate(
       { _id: id, isDeleted: false },
-      req.body,
+      pickClientFields(req.body, ['date', 'truckNo', 'liters', 'notes', 'yard']),
       { new: true, runValidators: true }
     );
 
@@ -431,7 +435,7 @@ export const getYardFuelDispensesByTruck = async (
     const { truckNo } = req.params;
 
     const yardFuelDispenses = await YardFuelDispense.find({
-      truckNo: { $regex: truckNo, $options: 'i' },
+      truckNo: { $regex: sanitizeRegexInput(String(truckNo)), $options: 'i' },
       isDeleted: false,
     }).sort({ timestamp: -1 });
 
@@ -706,7 +710,7 @@ export const linkPendingYardFuelToFuelRecord = async (
 
     // Find all pending yard fuel entries for this truck, applying time limit per yard
     const pendingQuery: any = {
-      truckNo: { $regex: new RegExp(`^${truckNo}$`, 'i') },
+      truckNo: { $regex: new RegExp(`^${sanitizeRegexInput(String(truckNo))}$`, 'i') },
       status: 'pending',
       isDeleted: false,
     };
@@ -802,7 +806,7 @@ export const linkPendingYardFuelToFuelRecord = async (
       // Check if this truck/yard has recent rejections and mark them as resolved
       try {
         const recentRejections = await YardFuelDispense.find({
-          truckNo: { $regex: new RegExp(`^${entry.truckNo}$`, 'i') },
+          truckNo: { $regex: new RegExp(`^${sanitizeRegexInput(String(entry.truckNo))}$`, 'i') },
           yard: entry.yard,
           isDeleted: true,
           rejectionReason: { $exists: true, $ne: null },
@@ -888,7 +892,7 @@ export const linkPendingYardFuelDirect = async (
   }
 
   const allPending = await YardFuelDispense.find({
-    truckNo: { $regex: new RegExp(`^${truckNo}$`, 'i') },
+    truckNo: { $regex: new RegExp(`^${sanitizeRegexInput(String(truckNo))}$`, 'i') },
     status: 'pending',
     isDeleted: false,
   });

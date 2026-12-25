@@ -77,6 +77,10 @@ function capOffenses(): void {
   }
 }
 
+/** Paths browsers and crawlers request on their own — never a sign of probing. */
+const BENIGN_404 =
+  /^\/(robots\.txt|manifest\.json|site\.webmanifest|sitemap\.xml|ads\.txt|apple-touch-icon[^/]*|[^/]+\.ico)$/i;
+
 // ─── Middleware ──────────────────────────────────────────────────────────────
 
 export function suspicious404Middleware(req: Request, res: Response, next: NextFunction): void {
@@ -84,7 +88,7 @@ export function suspicious404Middleware(req: Request, res: Response, next: NextF
     if (res.statusCode !== 404) return;
 
     const probePath = req.path || req.originalUrl || req.url;
-    if (probePath.startsWith('/.well-known/')) return;
+    if (probePath.startsWith('/.well-known/') || BENIGN_404.test(probePath)) return;
 
     const ip = getClientIP(req);
     const now = Date.now();
