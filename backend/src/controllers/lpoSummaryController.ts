@@ -6,6 +6,7 @@ import { FuelStationConfig } from '../models/FuelStationConfig';
 import { ApiError } from '../middleware/errorHandler';
 import { AuthRequest } from '../middleware/auth';
 import { getPaginationParams, createPaginatedResponse, calculateSkip, logger, sanitizeRegexInput, buildFuzzyRegex } from '../utils';
+import { issueLPOVerification } from '../services/lpoVerificationService';
 import { AuditService } from '../utils/auditService';
 import ExcelJS from 'exceljs';
 import unifiedExportService from '../services/unifiedExportService';
@@ -4626,7 +4627,8 @@ export const downloadLPOPDF = async (req: AuthRequest, res: Response): Promise<v
     }
 
     const preparedBy = req.user?.username;
-    const doc = generateLPOPDF(lpoSummary as any, branding, preparedBy, approvedBy, stationInfo);
+    const verification = await issueLPOVerification('summary', lpoSummary, preparedBy);
+    const doc = generateLPOPDF(lpoSummary as any, branding, preparedBy, approvedBy, stationInfo, verification);
 
     const dateStr = new Date().toISOString().split('T')[0];
     const filename = `LPO-${lpoSummary.lpoNo}-${dateStr}.pdf`;

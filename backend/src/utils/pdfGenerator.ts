@@ -1,5 +1,6 @@
 import PDFDocument from 'pdfkit';
 import { IDeliveryOrder, ILPOSummary, ILPODetail } from '../types';
+import type { LPOVerificationStamp } from '../services/lpoVerificationService';
 import axios from 'axios';
 
 /** Company branding injected at PDF generation time (loaded from SystemConfig). */
@@ -727,7 +728,8 @@ export const generateLPOPDF = (
   branding: CompanyBranding = DEFAULT_BRANDING,
   preparedBy?: string,
   approvedBy?: string,
-  stationInfo?: LPOStationInfo
+  stationInfo?: LPOStationInfo,
+  verification?: LPOVerificationStamp
 ): PDFKit.PDFDocument => {
   const MARGIN = 40;
   const PAGE_W = 595;
@@ -738,8 +740,10 @@ export const generateLPOPDF = (
   const ROW_H = 22;
   const HDR_H = 24;
   // First page has a larger branded header, so fewer rows fit; later pages ~25
-  const ROWS_PER_FIRST_PAGE = 18;
-  const ROWS_PER_PAGE = 25;
+  // The verification block takes the bottom of every page, so fewer rows fit with it
+  const VERIFY_H = verification ? 92 : 0;
+  const ROWS_PER_FIRST_PAGE = verification ? 14 : 18;
+  const ROWS_PER_PAGE = verification ? 23 : 25;
 
   // 7 columns: D.O NO | TRUCK NO | DESTINATION | DESCRIPTION | QTY | RATE | AMOUNT  (sum = 515)
   const C = [
@@ -793,6 +797,16 @@ export const generateLPOPDF = (
     doc.save().lineWidth(lw).moveTo(x, y1).lineTo(x, y2).strokeColor(color).stroke().restore();
   };
 
+  /** Rectangle path with a radius per corner: top-left, top-right, bottom-right, bottom-left. */
+  const roundedBox = (x: number, y: number, w: number, h: number, [tl, tr, br, bl]: number[]) =>
+    doc.moveTo(x + tl, y)
+      .lineTo(x + w - tr, y).quadraticCurveTo(x + w, y, x + w, y + tr)
+      .lineTo(x + w, y + h - br).quadraticCurveTo(x + w, y + h, x + w - br, y + h)
+      .lineTo(x + bl, y + h).quadraticCurveTo(x, y + h, x, y + h - bl)
+      .lineTo(x, y + tl).quadraticCurveTo(x, y, x + tl, y)
+      .closePath();
+  const TABLE_RADIUS = 6;
+
   const drawWatermarks = () => {
     if (logoBuffer) {
       try {
@@ -814,7 +828,7 @@ export const generateLPOPDF = (
     doc.save().fillOpacity(0.82);
     doc.rect(MARGIN, y, CONTENT_W, HDR_H).fill('#F5F5F5');
     doc.restore();
-    doc.rect(MARGIN, y, CONTENT_W, HDR_H).lineWidth(0.5).strokeColor('#000000').stroke();
+    hline(y + HDR_H);
     C.forEach((col, i) => {
       if (i > 0) vline(col.x, y, y + HDR_H, 0.5);
     });
@@ -877,12 +891,49 @@ export const generateLPOPDF = (
     }
   };
 
+  const drawVerification = (v: LPOVerificationStamp) => {
+    const top = FOOTER_Y - 6 - VERIFY_H;
+    hline(top, MARGIN, TABLE_R, 1.5);
+
+    // Drawn as vectors so it stays sharp at any print size. About 26 mm wide.
+    const qrW = 74;
+    const cell = qrW / v.qrSize;
+    const qrX = MARGIN + 4;
+    const qrY = top + 9;
+    // White backing keeps the logo watermark out of the code and its quiet zone
+    doc.rect(qrX - cell * 4, qrY - 7, qrW + cell * 8, qrW + 14).fill('#FFFFFF');
+    for (let row = 0; row < v.qrSize; row++) {
+      for (let col = 0; col < v.qrSize; col++) {
+        if (v.qrModules[row * v.qrSize + col]) {
+          doc.rect(qrX + col * cell, qrY + row * cell, cell, cell);
+        }
+      }
+    }
+    doc.fill('#000000');
+
+    const x = qrX + qrW + 22;
+    const width = TABLE_R - x;
+    doc.font('Helvetica-Bold').fontSize(12).fillColor('#000000')
+      .text('Check this LPO before supplying fuel', x, top + 13, { width, lineBreak: false });
+    doc.font('Helvetica').fontSize(9).fillColor('#333333')
+      .text('Scan with a phone camera. Trucks and liters on the phone must match this page.', x, top + 31, { width, lineBreak: false });
+    doc.font('Courier-Bold').fontSize(14).fillColor('#000000')
+      .text(v.displayCode, x, top + 48, { width, lineBreak: false });
+    const lead = 'No camera? Enter this code at ';
+    doc.font('Helvetica').fontSize(9).fillColor('#333333');
+    const leadW = doc.widthOfString(lead);
+    doc.text(lead, x, top + 70, { lineBreak: false });
+    doc.font('Helvetica-Bold').fillColor('#000000')
+      .text(v.manualUrl, x + leadW, top + 70, { lineBreak: false });
+  };
+
   pages.forEach((pageEntries, pageIdx) => {
     const isFirst = pageIdx === 0;
     const isLast = pageIdx === totalPages - 1;
 
     if (!isFirst) doc.addPage();
     drawWatermarks();
+    if (verification) drawVerification(verification);
 
     let y = MARGIN;
 
@@ -993,10 +1044,12 @@ export const generateLPOPDF = (
     const totalTableH = HDR_H + pageEntries.length * ROW_H;
     // Footer is pinned to a fixed Y; pre-compute so the table can extend to it
     const FOOTER_H = 36;
-    const ftrY = FOOTER_Y - FOOTER_H - 30;
+    const ftrY = FOOTER_Y - FOOTER_H - 30 - VERIFY_H;
 
     doc.save();
-    doc.rect(MARGIN, tableStartY, CONTENT_W, totalTableH).clip();
+    roundedBox(MARGIN, tableStartY, CONTENT_W, totalTableH, isLast
+      ? [TABLE_RADIUS, TABLE_RADIUS, 0, 0]
+      : [TABLE_RADIUS, TABLE_RADIUS, TABLE_RADIUS, TABLE_RADIUS]).clip();
 
     drawTableHeader(y);
     y += HDR_H;
@@ -1010,13 +1063,14 @@ export const generateLPOPDF = (
 
     if (isLast) {
       // Extend outer border and column dividers down to the footer box
-      doc.rect(MARGIN, tableStartY, CONTENT_W, ftrY - tableStartY)
+      // The total box continues the bottom-right corner
+      roundedBox(MARGIN, tableStartY, CONTENT_W, ftrY - tableStartY, [TABLE_RADIUS, TABLE_RADIUS, 0, TABLE_RADIUS])
         .lineWidth(0.5).strokeColor('#000000').stroke();
       C.forEach((col, i) => {
         if (i > 0) vline(col.x, y, ftrY, 0.5);
       });
     } else {
-      doc.rect(MARGIN, tableStartY, CONTENT_W, totalTableH)
+      roundedBox(MARGIN, tableStartY, CONTENT_W, totalTableH, [TABLE_RADIUS, TABLE_RADIUS, TABLE_RADIUS, TABLE_RADIUS])
         .lineWidth(0.5).strokeColor('#000000').stroke();
     }
 
@@ -1043,7 +1097,7 @@ export const generateLPOPDF = (
       }
 
       // Right section: full box, no internal divider, Total + Amount in one cell
-      doc.rect(rightSecX, ftrY, rightSecW, FOOTER_H).lineWidth(0.5).strokeColor('#000000').stroke();
+      roundedBox(rightSecX, ftrY, rightSecW, FOOTER_H, [0, 0, TABLE_RADIUS, TABLE_RADIUS]).lineWidth(0.5).strokeColor('#000000').stroke();
       const vertCenter = ftrY + (FOOTER_H - 10) / 2;
       doc.font('Helvetica-Bold').fontSize(10).fillColor('#000000')
         .text('Total', rightSecX + 6, vertCenter, { lineBreak: false });
@@ -1072,9 +1126,10 @@ export function generateLPOPDFBuffer(
   branding: CompanyBranding,
   preparedBy?: string,
   approvedBy?: string,
-  stationInfo?: LPOStationInfo
+  stationInfo?: LPOStationInfo,
+  verification?: LPOVerificationStamp
 ): Promise<Buffer> {
-  const doc = generateLPOPDF(lpo, branding, preparedBy, approvedBy, stationInfo);
+  const doc = generateLPOPDF(lpo, branding, preparedBy, approvedBy, stationInfo, verification);
   return new Promise<Buffer>((resolve, reject) => {
     const chunks: Buffer[] = [];
     doc.on('data', (chunk: Buffer) => chunks.push(chunk));

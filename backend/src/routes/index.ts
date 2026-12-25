@@ -67,12 +67,16 @@ import firewallRoutes from './firewallRoutes';
 import tangaLPORoutes from './tangaLPORoutes';
 import darLPORoutes from './darLPORoutes';
 import reconciliationRoutes from './reconciliationRoutes';
+import lpoVerificationRoutes from './lpoVerificationRoutes';
 
 const router = Router();
 
 // Mount routes
 router.use('/auth', authRoutes);
 router.use('/mfa', mfaRoutes);
+
+// Public LPO check. Has its own limiter (the shared one bans the IP) and stays up in maintenance mode.
+router.use('/lpo-verification', lpoVerificationRoutes);
 
 // Standard data endpoints rate limiter (excludes auth routes)
 router.use(apiRateLimiter);

@@ -220,4 +220,19 @@ export const exportRateLimiter = rateLimit({
   ...sharedLimiterOpts,
 });
 
+/**
+ * Public LPO check. Slows guessing but never bans: stations share carrier IPs,
+ * and a ban would stop them checking real LPOs.
+ */
+export const lpoVerifyRateLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 40,
+  store: makeStore("rl:lpoverify:"),
+  standardHeaders: true,
+  legacyHeaders: false,
+  passOnStoreError: true,
+  message: { success: false, message: 'Too many checks. Wait a minute and try again.' },
+  skip: shouldSkipRateLimit,
+});
+
 export type { RateLimitRequestHandler };

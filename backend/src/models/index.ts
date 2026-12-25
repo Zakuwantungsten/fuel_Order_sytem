@@ -9,6 +9,13 @@ export {
   IStatementLine,
 } from './ReconciliationSession';
 export { LPOWorkbook, ILPOWorkbookDocument } from './LPOWorkbook';
+export {
+  LPOVerification,
+  ILPOVerification,
+  ILPOSnapshot,
+  ILPOSnapshotRow,
+  LPOVerificationSource,
+} from './LPOVerification';
 export { FuelRecord, IFuelRecordDocument } from './FuelRecord';
 export { YardFuelDispense, IYardFuelDispenseDocument } from './YardFuelDispense';
 export { SystemConfig, ISystemConfigDocument } from './SystemConfig';

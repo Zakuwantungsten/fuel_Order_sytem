@@ -6,6 +6,7 @@ import { YardConfig } from '../models/YardConfig';
 import { ApiError } from '../middleware/errorHandler';
 import { AuthRequest } from '../middleware/auth';
 import { getPaginationParams, createPaginatedResponse, calculateSkip, logger, sanitizeRegexInput, buildFuzzyRegex } from '../utils';
+import { issueLPOVerification } from '../services/lpoVerificationService';
 import { AuditService } from '../utils/auditService';
 import { emitDataChange } from '../services/websocket';
 import { enforceEditLock } from './editLockController';
@@ -934,7 +935,12 @@ export const downloadTangaLPOPDF = async (req: AuthRequest, res: Response): Prom
     currency: lpo.currency || 'TZS',
   };
 
-  const doc = generateLPOPDF(lpoData, branding, req.user?.username, (lpo as any).approvedBy, stationInfo);
+  const verification = await issueLPOVerification(
+    resolved.source === 'legacy' ? 'tanga' : 'summary',
+    lpo,
+    req.user?.username
+  );
+  const doc = generateLPOPDF(lpoData, branding, req.user?.username, (lpo as any).approvedBy, stationInfo, verification);
 
   const dateStr = new Date().toISOString().split('T')[0];
   res.setHeader('Content-Type', 'application/pdf');
@@ -990,8 +996,9 @@ export const downloadTangaMonthPDF = async (req: AuthRequest, res: Response): Pr
     description: (yardConfig as any).description,
   } : undefined;
 
+  const legacyIds = new Set(legacyLpos.map(l => String(l._id)));
   const buffers = await Promise.all(
-    lpos.map(lpo => {
+    lpos.map(async lpo => {
       const lpoData: any = {
         lpoNo: lpo.lpoNo,
         date: lpo.date,
@@ -1010,7 +1017,12 @@ export const downloadTangaMonthPDF = async (req: AuthRequest, res: Response): Pr
         total: lpo.total,
         currency: (lpo as any).currency || 'TZS',
       };
-      return generateLPOPDFBuffer(lpoData, branding, req.user?.username, (lpo as any).approvedBy, stationInfo);
+      const verification = await issueLPOVerification(
+        legacyIds.has(String(lpo._id)) ? 'tanga' : 'summary',
+        lpo,
+        req.user?.username
+      );
+      return generateLPOPDFBuffer(lpoData, branding, req.user?.username, (lpo as any).approvedBy, stationInfo, verification);
     })
   );
 

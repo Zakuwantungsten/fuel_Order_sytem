@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { toast } from 'react-toastify';
 import {
   Plus, Edit2, X, Ban, Copy, ChevronDown, Check,
@@ -8,6 +9,7 @@ import {
 import FuelRecordInspectModal from './FuelRecordInspectModal';
 import { useAuth } from '../contexts/AuthContext';
 import { darLPOAPI } from '../services/api';
+import { issueLPOVerification, type LPOVerificationStamp } from '../services/lpoVerification';
 import { useEditLockSession } from '../hooks/useEditLockSession';
 import DarYardLPOForm from './DarYardLPOForm';
 import DarLPOEntryForm from './DarLPOEntryForm';
@@ -987,6 +989,7 @@ export default function DarLPOSheetView({ lpo: initialLpo, onUpdated, onBack, in
   const [showCopyDropdown, setShowCopyDropdown] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const printRef = useRef<HTMLDivElement>(null);
+  const [verification, setVerification] = useState<LPOVerificationStamp>();
 
   // Row highlight state (driven by initialTruckNo from list-view navigation)
   const [highlightedTruckNo, setHighlightedTruckNo] = useState<string | null>(null);
@@ -1333,15 +1336,27 @@ export default function DarLPOSheetView({ lpo: initialLpo, onUpdated, onBack, in
     }
   };
 
-  const handlePrint = () => {
-    if (!printRef.current) return;
+  const handlePrint = async () => {
     setShowCopyDropdown(false);
-    const content = printRef.current.outerHTML;
+    // Open first: browsers block pop-ups that open after a network request
     const win = window.open('', '_blank', 'width=900,height=700');
-    if (!win) { toast.error('Pop-up blocked — please allow pop-ups and try again'); return; }
-    win.document.write(`<!DOCTYPE html><html><head><title>${lpo.lpoNo} — Dar Yard LPO</title></head><body style="margin:0">${content}</body></html>`);
-    win.document.close();
-    setTimeout(() => { win.focus(); win.print(); win.close(); }, 500);
+    if (!win) {
+      toast.error('Pop-up blocked — please allow pop-ups and try again');
+      return;
+    }
+    try {
+      const stamp = await issueLPOVerification({ ...lpo, station: 'Dar Yard' });
+      flushSync(() => setVerification(stamp));
+      if (!printRef.current) throw new Error('Nothing to print');
+      win.document.write(
+        `<!DOCTYPE html><html><head><title>${lpo.lpoNo} — Dar Yard LPO</title></head><body style="margin:0">${printRef.current.outerHTML}</body></html>`
+      );
+      win.document.close();
+      setTimeout(() => { win.focus(); win.print(); win.close(); }, 500);
+    } catch (error) {
+      win.close();
+      toast.error(error instanceof Error ? error.message : 'Failed to print LPO');
+    }
   };
 
   const activeEntries = lpo.entries.filter(e => !e.isCancelled);
@@ -1944,7 +1959,7 @@ export default function DarLPOSheetView({ lpo: initialLpo, onUpdated, onBack, in
 
       {/* Hidden print target */}
       <div style={{ position: 'absolute', left: '-9999px', top: '-9999px', width: '794px', pointerEvents: 'none' }}>
-        <DarLPOPrint ref={printRef} data={lpo} preparedBy={user?.username} />
+        <DarLPOPrint ref={printRef} data={lpo} preparedBy={user?.username} verification={verification} />
       </div>
 
       {showYardAddForm && (

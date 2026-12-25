@@ -16,6 +16,9 @@ export const config = {
   jwtExpire: process.env.JWT_EXPIRE || '15m',
   jwtRefreshExpire: process.env.JWT_REFRESH_EXPIRE || '7d',
 
+  // Website address printed in LPO QR codes. Codes already printed keep the old address.
+  lpoVerifyBaseUrl: process.env.LPO_VERIFY_BASE_URL || 'https://www.tahfuelorder.dev',
+
   // CORS
   corsOrigin: process.env.CORS_ORIGIN 
     ? process.env.CORS_ORIGIN.split(',').map(origin => origin.trim())

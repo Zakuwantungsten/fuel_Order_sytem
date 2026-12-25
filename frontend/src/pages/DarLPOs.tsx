@@ -220,8 +220,10 @@ export default function DarLPOs() {
       rate: e.rate,
       amount: e.amount,
       dest: e.dest || 'NIL',
+      isCancelled: e.isCancelled,
+      originalLiters: e.originalLiters,
     }));
-    const total = entries.reduce((sum, e) => sum + e.amount, 0);
+    const total = entries.filter(e => !e.isCancelled).reduce((sum, e) => sum + e.amount, 0);
     return {
       lpoNo: lpo.lpoNo,
       date: lpo.date,
@@ -229,6 +231,7 @@ export default function DarLPOs() {
       orderOf: 'TAHMEED',
       entries,
       total,
+      currency: lpo.currency,
     };
   };
 

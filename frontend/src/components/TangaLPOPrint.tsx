@@ -1,15 +1,19 @@
 import { forwardRef, useMemo } from 'react';
 import type { TangaLPO, TangaLPOEntry } from '../types';
+import { LPOVerificationBlock, LPOVerifiedPageFooter } from './LPOVerificationBlock';
+import { LPO_TABLE_CSS } from './lpoTableStyles';
+import type { LPOVerificationStamp } from '../services/lpoVerification';
 
 interface TangaLPOPrintProps {
   data: TangaLPO;
   preparedBy?: string;
+  verification?: LPOVerificationStamp;
 }
 
-const TangaLPOPrint = forwardRef<HTMLDivElement, TangaLPOPrintProps>(({ data, preparedBy }, ref) => {
+const TangaLPOPrint = forwardRef<HTMLDivElement, TangaLPOPrintProps>(({ data, preparedBy, verification }, ref) => {
   const fontSize = '13px';
   const headerFontSize = '14px';
-  const ROWS_PER_PAGE = 25;
+  const ROWS_PER_PAGE = verification ? 12 : 25; // the QR block needs room on each A4 page
 
   const pages = useMemo(() => {
     const allPages: TangaLPOEntry[][] = [];
@@ -22,7 +26,7 @@ const TangaLPOPrint = forwardRef<HTMLDivElement, TangaLPOPrintProps>(({ data, pr
       }
     }
     return allPages;
-  }, [data.entries]);
+  }, [data.entries, ROWS_PER_PAGE]);
 
   const totalPages = pages.length;
 
@@ -122,6 +126,8 @@ const TangaLPOPrint = forwardRef<HTMLDivElement, TangaLPOPrintProps>(({ data, pr
             style={{
               width: '100%',
               minHeight: '297mm',
+              display: 'flex',
+              flexDirection: 'column',
               padding: '15mm 20mm 25mm 20mm',
               boxSizing: 'border-box',
               position: 'relative',
@@ -204,7 +210,7 @@ const TangaLPOPrint = forwardRef<HTMLDivElement, TangaLPOPrintProps>(({ data, pr
               </div>
             )}
 
-            <table
+            <table className="lpo-table"
               style={{
                 width: '100%',
                 borderCollapse: 'collapse',
@@ -269,13 +275,20 @@ const TangaLPOPrint = forwardRef<HTMLDivElement, TangaLPOPrintProps>(({ data, pr
                     </div>
                   ))}
                 </div>
+                {!verification && (
                 <div style={{ marginTop: '24px', paddingTop: '12px', borderTop: '1px solid #ccc', fontSize: '10px', color: '#666', marginBottom: '30px' }}>
                   <p style={{ margin: '0 0 4px 0' }}>This is a computer-generated document. No signature is required.</p>
                   <p style={{ margin: 0 }}>For any queries, please contact the logistics department.</p>
                 </div>
+                )}
               </>
             )}
 
+            {verification && <LPOVerificationBlock stamp={verification} />}
+
+            {verification ? (
+              <LPOVerifiedPageFooter page={pageIndex + 1} total={totalPages} />
+            ) : (
             <div
               style={{
                 position: 'absolute',
@@ -292,11 +305,12 @@ const TangaLPOPrint = forwardRef<HTMLDivElement, TangaLPOPrintProps>(({ data, pr
             >
               Page {pageIndex + 1} of {totalPages}
             </div>
+            )}
           </div>
         );
       })}
 
-      <style>{`
+      <style>{`${LPO_TABLE_CSS}
         @media print {
           body { print-color-adjust: exact !important; -webkit-print-color-adjust: exact !important; }
           @page { size: A4; margin: 0; }

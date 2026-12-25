@@ -13,6 +13,7 @@ import PasskeyEnrollPrompt from './components/PasskeyEnrollPrompt';
 const ForgotPassword = lazyWithRetry(() => import('./pages/ForgotPassword'));
 const ResetPassword = lazyWithRetry(() => import('./pages/ResetPassword'));
 const ForcePasswordChange = lazyWithRetry(() => import('./pages/ForcePasswordChange'));
+const VerifyLPO = lazyWithRetry(() => import('./pages/VerifyLPO'));
 const ActivateAccount = lazyWithRetry(() => import('./pages/ActivateAccount'));
 import { systemAdminAPI } from './services/api';
 import { initializeWebSocket, subscribeToMaintenanceEvents, unsubscribeFromMaintenanceEvents, subscribeToSettingsEvents, unsubscribeFromSettingsEvents } from './services/websocket';
@@ -369,7 +370,14 @@ function App() {
     <AuthProvider>
       <AmendedDOsProvider>
         <Router>
-          <AppContent />
+          <Suspense fallback={null}>
+            <Routes>
+              {/* Public: the QR code on LPOs opens these, signed in or not */}
+              <Route path="/v/:code" element={<VerifyLPO />} />
+              <Route path="/verify" element={<VerifyLPO />} />
+              <Route path="*" element={<AppContent />} />
+            </Routes>
+          </Suspense>
         </Router>
       </AmendedDOsProvider>
       <UpdateBanner />

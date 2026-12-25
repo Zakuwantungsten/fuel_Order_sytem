@@ -1,10 +1,14 @@
 import { forwardRef, useMemo } from 'react';
 import { LPOSummary } from '../types';
+import { LPOVerificationBlock, LPOVerifiedPageFooter } from './LPOVerificationBlock';
+import { LPO_TABLE_CSS } from './lpoTableStyles';
+import type { LPOVerificationStamp } from '../services/lpoVerification';
 
 interface LPOPrintProps {
   data: LPOSummary;
   preparedBy?: string; // Username for prepared by field
   approvedBy?: string; // Name of approver (for Driver's Account LPOs)
+  verification?: LPOVerificationStamp; // QR block; omitted for LPOs with no stored document
 }
 
 interface LPOEntry {
@@ -24,7 +28,10 @@ interface LPOEntry {
 /** Rows per page for LPO image/print templates — keep in sync with PDF continuation pages. */
 export const LPO_ROWS_PER_PAGE = 25;
 
-const LPOPrint = forwardRef<HTMLDivElement, LPOPrintProps>(({ data, preparedBy, approvedBy }, ref) => {
+/** More trucks than this and the rows tighten. */
+const COMPACT_ABOVE_ROWS = 11;
+
+const LPOPrint = forwardRef<HTMLDivElement, LPOPrintProps>(({ data, preparedBy, approvedBy, verification }, ref) => {
   // Original readable sizing — more rows via pagination count, not by shrinking cells
   const fontSize = '13px';
   const headerFontSize = '14px';
@@ -49,6 +56,11 @@ const LPOPrint = forwardRef<HTMLDivElement, LPOPrintProps>(({ data, preparedBy, 
   }, [data.entries]);
   
   const totalPages = pages.length;
+
+  // Long single-page LPOs keep the text size but lose spacing, so up to
+  // LPO_ROWS_PER_PAGE trucks and the QR block still fit one A4 page.
+  const compact = totalPages === 1 && data.entries.length > COMPACT_ABOVE_ROWS;
+  const compactCellPadding = data.entries.length > 22 ? '2px 6px' : '3px 6px';
   
   // Calculate totals
   const totalLiters = data.entries
@@ -300,7 +312,9 @@ const LPOPrint = forwardRef<HTMLDivElement, LPOPrintProps>(({ data, preparedBy, 
             style={{
               width: '100%',
               minHeight: '297mm',
-              padding: '15mm 20mm 25mm 20mm',
+              display: 'flex',
+              flexDirection: 'column',
+              padding: compact ? '34px 20mm 62px' : '15mm 20mm 25mm 20mm',
               boxSizing: 'border-box',
               position: 'relative',
               pageBreakAfter: isLastPage ? 'auto' : 'always',
@@ -312,14 +326,14 @@ const LPOPrint = forwardRef<HTMLDivElement, LPOPrintProps>(({ data, preparedBy, 
               <>
                 <div style={{ 
                   borderBottom: '3px solid #000',
-                  paddingBottom: '16px',
-                  marginBottom: '24px'
+                  paddingBottom: compact ? '10px' : '16px',
+                  marginBottom: compact ? '12px' : '24px'
                 }}>
                   <div style={{ 
                     display: 'flex', 
                     justifyContent: 'space-between',
                     alignItems: 'flex-start',
-                    marginBottom: '12px'
+                    marginBottom: compact ? '8px' : '12px'
                   }}>
                     <div>
                       <h1 style={{ 
@@ -367,7 +381,7 @@ const LPOPrint = forwardRef<HTMLDivElement, LPOPrintProps>(({ data, preparedBy, 
                     display: 'grid',
                     gridTemplateColumns: '1fr 1fr',
                     gap: '16px',
-                    marginTop: '16px',
+                    marginTop: compact ? '8px' : '16px',
                     fontSize: '13px'
                   }}>
                     <div>
@@ -383,10 +397,10 @@ const LPOPrint = forwardRef<HTMLDivElement, LPOPrintProps>(({ data, preparedBy, 
 
                 {/* Instructions */}
                 <div style={{ 
-                  marginBottom: '20px',
-                  padding: '8px 0',
-                  borderTop: '1px solid #ddd',
-                  borderBottom: '1px solid #ddd'
+                  marginBottom: compact ? '10px' : '20px',
+                  padding: compact ? 0 : '8px 0',
+                  borderTop: compact ? 'none' : '1px solid #ddd',
+                  borderBottom: compact ? 'none' : '1px solid #ddd'
                 }}>
                   <p style={{ 
                     fontSize: '13px',
@@ -441,11 +455,11 @@ const LPOPrint = forwardRef<HTMLDivElement, LPOPrintProps>(({ data, preparedBy, 
             )}
 
             {/* Table */}
-            <table style={{ 
+            <table className="lpo-table" style={{ 
               width: '100%',
               borderCollapse: 'collapse',
               border: '2px solid #000',
-              marginBottom: '20px',
+              marginBottom: compact ? 0 : '20px',
               fontSize,
               tableLayout: 'fixed'
             }}>
@@ -518,8 +532,8 @@ const LPOPrint = forwardRef<HTMLDivElement, LPOPrintProps>(({ data, preparedBy, 
                   display: 'grid',
                   gridTemplateColumns: 'repeat(3, 1fr)',
                   gap: '32px',
-                  marginTop: '40px',
-                  marginBottom: '24px'
+                  marginTop: compact ? '22px' : '40px',
+                  marginBottom: compact ? 0 : '24px'
                 }}>
                   <div>
                     <div style={{ 
@@ -611,6 +625,7 @@ const LPOPrint = forwardRef<HTMLDivElement, LPOPrintProps>(({ data, preparedBy, 
                 </div>
 
                 {/* Footer Notes */}
+                {!verification && (
                 <div style={{ 
                   marginTop: '24px',
                   paddingTop: '12px',
@@ -626,10 +641,16 @@ const LPOPrint = forwardRef<HTMLDivElement, LPOPrintProps>(({ data, preparedBy, 
                     For any queries, please contact the logistics department.
                   </p>
                 </div>
+                )}
               </>
             )}
 
+            {verification && <LPOVerificationBlock stamp={verification} compact={compact} />}
+
             {/* Page Footer */}
+            {verification ? (
+              <LPOVerifiedPageFooter page={pageNumber} total={totalPages} compact={compact} />
+            ) : (
             <div style={{
               position: 'absolute',
               bottom: '10mm',
@@ -644,12 +665,15 @@ const LPOPrint = forwardRef<HTMLDivElement, LPOPrintProps>(({ data, preparedBy, 
             }}>
               Page {pageNumber} of {totalPages}
             </div>
+            )}
           </div>
         );
       })}
 
       {/* Print Styles */}
-      <style>{`
+      <style>{`${LPO_TABLE_CSS}
+        ${compact ? `.lpo-print-container .lpo-table td { padding: ${compactCellPadding} !important; }
+        .lpo-print-container .lpo-table th { padding: 4px 6px !important; }` : ''}
         @media print {
           body {
             print-color-adjust: exact !important;

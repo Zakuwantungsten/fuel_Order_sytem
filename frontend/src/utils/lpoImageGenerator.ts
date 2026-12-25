@@ -1,6 +1,8 @@
 import React from 'react';
 import { LPOSummary } from '../types';
 import { createRoot } from 'react-dom/client';
+import { toast } from 'react-toastify';
+import { issueLPOVerification, type LPOVerificationStamp } from '../services/lpoVerification';
 import LPOPrint, { LPO_ROWS_PER_PAGE } from '../components/LPOPrint';
 
 export { LPO_ROWS_PER_PAGE };
@@ -38,6 +40,7 @@ const waitForPaint = (): Promise<void> =>
  */
 const createLPOElement = (
   data: LPOSummary,
+  verification?: LPOVerificationStamp,
   preparedBy?: string,
   approvedBy?: string
 ): Promise<HTMLElement> => {
@@ -58,7 +61,10 @@ const createLPOElement = (
 
     const ref = (element: HTMLDivElement | null) => {
       if (element) {
-        waitForPaint().then(() => resolve(element));
+        const images = Array.from(element.querySelectorAll('img'));
+        Promise.all(images.map((img) => img.decode().catch(() => undefined)))
+          .then(waitForPaint)
+          .then(() => resolve(element));
       }
     };
 
@@ -68,6 +74,7 @@ const createLPOElement = (
         data,
         preparedBy,
         approvedBy,
+        verification,
       })
     );
   });
@@ -109,8 +116,19 @@ export const generateLPOImage = async (
   }
 
   const html2canvasLoad = loadHtml2Canvas();
-  const element = await createLPOElement(data, preparedBy, approvedBy);
+  // Throws when the LPO is unsaved or out of date, so no image leaves without a valid code
+  const verification = await issueLPOVerification(data);
+  if (!verification) {
+    toast.warning(`LPO ${data.lpoNo} has no saved document, so this image has no QR code.`);
+  }
+  const element = await createLPOElement(data, verification, preparedBy, approvedBy);
   const { default: html2canvas } = await html2canvasLoad;
+
+  // html2canvas finds the text baseline with a temporary <img> in <body>. Tailwind makes
+  // images block-level, which breaks that and pushes all text down in the picture.
+  const baselineFix = document.createElement('style');
+  baselineFix.textContent = 'body > div > img { display: inline !important; }';
+  document.head.appendChild(baselineFix);
 
   try {
     const elementHeight = element.scrollHeight;
@@ -138,6 +156,7 @@ export const generateLPOImage = async (
       }, 'image/png');
     });
   } finally {
+    baselineFix.remove();
     cleanupElement(element);
   }
 };
