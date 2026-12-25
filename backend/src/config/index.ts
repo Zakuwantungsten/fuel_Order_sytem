@@ -95,6 +95,9 @@ export const config = {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean),
+  // Shared with Vercel: proves a request came through our website proxy, so the
+  // visitor IP it forwards can be trusted (see utils/getClientIP.ts). Min 32 chars.
+  webProxySecret: (process.env.WEB_PROXY_SECRET || '').trim(),
   // Secret token for HTTP emergency bulk-unblock (ops-only; disabled when unset)
   securityEmergencyUnblockToken: process.env.SECURITY_EMERGENCY_UNBLOCK_TOKEN || '',
   securityAlertCooldownMs: parseInt(process.env.SECURITY_ALERT_COOLDOWN_MS || '21600000', 10), // 6 hours

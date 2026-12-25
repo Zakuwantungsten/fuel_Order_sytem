@@ -9,6 +9,7 @@ import { formatTruckNumber } from '../utils/formatters';
 import { normalizeTruckKey } from '../utils/fuelRecordCalculator';
 import { databaseMonitor } from '../utils/databaseMonitor';
 import { AuditService } from '../utils/auditService';
+import { getClientIP } from '../utils/getClientIP';
 import emailService from '../services/emailService';
 import { emitToUser, emitMaintenanceEvent, emitSecuritySettingsEvent, emitDataChange } from '../services/websocket';
 import { invalidateMaintenanceCache } from '../middleware/maintenance';
@@ -2237,8 +2238,7 @@ export const verifyAuditIntegrity = async (req: AuthRequest, res: Response): Pro
       resourceType: 'audit_logs',
       correlationId: (req as any).requestId,
       ipAddress:
-        (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
-        req.socket?.remoteAddress || 'unknown',
+        getClientIP(req),
       details: `Integrity check: ${report.totalChecked} entries, score ${report.integrityScore}/100`,
       severity: report.integrityScore < 100 ? 'critical' : 'low',
     });
@@ -2370,7 +2370,7 @@ export const exportAuditLogs = async (req: AuthRequest, res: Response): Promise<
     await AuditService.logExport(
       req.user!.userId, req.user!.username,
       'audit_logs', 'XLSX', result.logs.length,
-      (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket?.remoteAddress,
+      getClientIP(req),
       (req as any).requestId
     );
 

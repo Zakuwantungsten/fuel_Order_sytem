@@ -38,7 +38,7 @@ import { runFirewallSeed } from './scripts/seedFirewallDefaults';
 import { backfillFuelMonthKeys } from './scripts/backfillFuelMonthKeys';
 import databaseMonitor from './utils/databaseMonitor';
 import { isPrimaryWorker, getWorkerInstanceId } from './utils/workerRole';
-import { getClientIP } from './utils/getClientIP';
+import { getClientIP, webProxyStatus } from './utils/getClientIP';
 import mongoose from 'mongoose';
 import { asyncHandler } from './middleware/errorHandler';
 import {
@@ -79,7 +79,19 @@ const httpServer = createServer(app);
 // Make req.ip reflect the real client behind Cloudflare Tunnel.
 // Without this, audit logs / rate limits / sessions see 127.0.0.1 because
 // cloudflared (and often nginx) connect to Node on localhost.
+const reportedProxyStatus = new Set<string>();
 app.use((req, _res, next) => {
+  // Logged once per outcome per worker, to confirm the Vercel secret is set up.
+  const proxyStatus = webProxyStatus(req);
+  if (proxyStatus !== 'none' && !reportedProxyStatus.has(proxyStatus)) {
+    reportedProxyStatus.add(proxyStatus);
+    if (proxyStatus === 'verified') {
+      logger.info('[WebProxy] Vercel secret verified — using real visitor IPs for website traffic');
+    } else {
+      logger.warn('[WebProxy] Proxy secret missing or different from Vercel — website visitors share Vercel IPs');
+    }
+  }
+
   const realIP = getClientIP(req);
   if (realIP && realIP !== 'unknown') {
     Object.defineProperty(req, 'ip', {

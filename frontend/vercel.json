@@ -63,6 +63,21 @@
       ]
     }
   ],
+  "routes": [
+    {
+      "src": "/api/(.*)",
+      "dest": "https://tahfuelorder.dev/api/$1",
+      "transforms": [
+        {
+          "type": "request.headers",
+          "op": "set",
+          "target": { "key": "x-web-proxy-secret" },
+          "args": "$WEB_PROXY_SECRET",
+          "env": ["WEB_PROXY_SECRET"]
+        }
+      ]
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/:path*",
