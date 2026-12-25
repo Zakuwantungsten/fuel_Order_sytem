@@ -1,5 +1,6 @@
 import express from 'express';
 import request from 'supertest';
+import QRCode from 'qrcode';
 import { LPOSummary, LPOVerification } from '../../../models';
 import { ArchivedLPOSummary } from '../../../models/ArchivedData';
 import { DarLPODocument } from '../../../models/DarLPODocument';
@@ -39,6 +40,14 @@ describe('LPO verification', () => {
     const result = await check(stamps[0].displayCode.toLowerCase());
     expect(result).toMatchObject({ status: 'genuine', lpoNo: '4255/26', totalLiters: 1080, totalAmount: 1728 });
     expect(result.rows.map((r: any) => r.status)).toEqual(['same', 'same']);
+  });
+
+  it('encodes a lower-case https link that scanner apps open', async () => {
+    const stamp = await issueLPOVerification('summary', await createLPO());
+    expect(stamp.url).toMatch(/^https:\/\/www\.tahfuelorder\.dev\/v\/[0-9A-Z]{12}$/);
+    const expected = QRCode.create(stamp.url, { errorCorrectionLevel: 'M' }).modules;
+    expect(stamp.qrSize).toBe(29);
+    expect(Array.from(stamp.qrModules)).toEqual(Array.from(expected.data as any, (m) => (m ? 1 : 0)));
   });
 
   it('reports amended liters, cancelled trucks and added trucks against the paper', async () => {

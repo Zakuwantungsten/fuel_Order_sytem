@@ -126,9 +126,10 @@ const supplyKey = (rows: Array<{ truckNo: string; liters: number; amount: number
 const buildStamp = (code: string): LPOVerificationStamp => {
   const base = config.lpoVerifyBaseUrl.replace(/\/+$/, '');
   const url = `${base}/v/${code}`;
-  // Upper case selects the QR alphanumeric mode: fewer, larger squares, so it still
-  // scans from a compressed WhatsApp photo. The app's routes ignore case.
-  const qr = QRCode.create(url.toUpperCase(), { errorCorrectionLevel: 'Q' });
+  // Keep the link lower case: many scanner apps show "HTTPS://..." as plain text
+  // instead of opening it. Level M keeps the code at 29 modules, large enough to
+  // scan from a compressed WhatsApp photo.
+  const qr = QRCode.create(url, { errorCorrectionLevel: 'M' });
   return {
     displayCode: formatVerificationCode(code),
     manualUrl: `${base.replace(/^https?:\/\//i, '')}/verify`,
