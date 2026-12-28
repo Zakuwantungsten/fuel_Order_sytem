@@ -16,6 +16,7 @@ interface AuthSocket extends Socket {
   userId?: string;
   username?: string;
   role?: string;
+  sid?: string;
 }
 
 interface ClientEventGuard {
@@ -75,6 +76,7 @@ export const initializeWebSocket = (server: HTTPServer): SocketIOServer => {
       socket.userId = decoded.userId;
       socket.username = decoded.username;
       socket.role = decoded.role;
+      socket.sid = decoded.sid;
       next();
     } catch (error) {
       logger.error('WebSocket authentication failed:', error);
@@ -149,6 +151,9 @@ export const initializeWebSocket = (server: HTTPServer): SocketIOServer => {
       socket.join(`user:${socket.userId}`);
       logger.debug(`User ${socket.username} joined userId room: user:${socket.userId}`);
     }
+
+    // Lets one device's session be ended without touching the user's other devices
+    if (socket.sid) socket.join(`session:${socket.sid}`);
 
     // Handle disconnection
     socket.on('disconnect', () => {
@@ -255,6 +260,14 @@ export const emitToUser = (username: string, event: string, data: any): void => 
     io.in(`user:${username}`).disconnectSockets(true);
   }
   logger.debug(`Event '${event}' emitted to user: ${username}`);
+};
+
+/** Tell specific device sessions that they have ended, and drop their connections. */
+export const emitSessionsEnded = (sids: string[], message: string): void => {
+  if (!io || sids.length === 0) return;
+  const rooms = sids.map((sid) => `session:${sid}`);
+  io.to(rooms).emit('session_event', { type: 'force_logout', message });
+  io.in(rooms).disconnectSockets(true);
 };
 
 /**

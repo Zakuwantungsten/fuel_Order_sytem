@@ -8,7 +8,7 @@ import { KnownDevice } from '../models/KnownDevice';
 import { ApiError } from '../middleware/errorHandler';
 import { verifyRefreshToken, isIssuedBefore, logger, createDriverUserId } from '../utils';
 import {
-  openSession, rotateSession, endSession, endOtherSessions, revokeAllSessions, refreshLifetime, hashToken,
+  openSession, rotateSession, endSession, endWebSessions, revokeAllSessions, refreshLifetime, hashToken, isMobileClient,
 } from '../services/sessionService';
 import { AuditService } from '../utils/auditService';
 import AnomalyDetectionService from '../utils/anomalyDetectionService';
@@ -17,7 +17,7 @@ import { LoginRequest, RegisterRequest, AuthResponse, JWTPayload } from '../type
 import * as crypto from 'crypto';
 import emailService from '../services/emailService';
 import mfaService from '../services/mfaService';
-import { emitToUser } from '../services/websocket';
+import { emitToUser, emitSessionsEnded } from '../services/websocket';
 import { getPasswordPolicy, enforcePasswordPolicy } from '../utils/passwordPolicy';
 import { checkBreachedPassword } from '../utils/breachedPasswordCheck';
 import { assessLoginRisk } from '../utils/riskScoringService';
@@ -138,7 +138,7 @@ export interface IssueSessionOptions {
   refreshExpiry?: string;
   /** Refresh-token lifetime in days, used for the remember-me cookie maxAge. */
   refreshExpiryDays?: number;
-  /** Single-session policy: when false, existing sessions are force-logged out. */
+  /** Single-session policy for the website: when false, the user's other website sessions end. */
   allowMultipleSessions?: boolean;
   /** Audit-log context phrase, e.g. "new login" / "new passkey login". */
   sessionKillContext?: string;
@@ -151,6 +151,34 @@ export interface IssueSessionOptions {
   riskResult?: { score: number; level: string; factors?: any } | null;
   /** Extra fields merged into the response `data` object. */
   extraResponseData?: Record<string, any>;
+}
+
+/**
+ * "Allow multiple sessions" off: a new website login ends the user's other website
+ * sessions. The mobile app is exempt both ways, as stations share one login on
+ * several phones.
+ */
+async function enforceSingleWebSession(user: IUserDocument, req: AuthRequest, context: string): Promise<void> {
+  if (isMobileClient(req)) return;
+  // Token from before per-device sessions; its device type is unknown.
+  user.refreshToken = undefined;
+  await user.save();
+  const ended = await endWebSessions(user._id.toString());
+  if (ended.length === 0) return;
+
+  emitSessionsEnded(ended, 'You have been logged out because a new session was started from another location.');
+  await AuditService.log({
+    userId: user._id.toString(),
+    username: user.username,
+    action: 'CONCURRENT_SESSION_KILL',
+    resourceType: 'auth',
+    resourceId: user._id.toString(),
+    details: `${ended.length} website session(s) terminated by single-session policy — ${context} from ${req.ip}`,
+    ipAddress: req.ip,
+    userAgent: req.get('user-agent'),
+    severity: 'medium',
+  });
+  logger.info(`Single-session policy: ended ${ended.length} website session(s) for '${user.username}'`);
 }
 
 /**
@@ -183,33 +211,7 @@ export async function issueSession(
     extraResponseData = {},
   } = opts;
 
-  if (!allowMultipleSessions) {
-    // Single-session policy: revoke the existing refresh token in the DB *before*
-    // issuing a new one so that any session not connected via WebSocket also loses
-    // the ability to refresh its access token once the current JWT expires.
-    // The WebSocket force_logout is the fast path for connected clients; this DB
-    // revocation is the reliable fallback for offline/disconnected browsers.
-    user.refreshToken = undefined;
-    await user.save();
-    await endOtherSessions(user._id.toString());
-
-    emitToUser(user.username, 'session_event', {
-      type: 'force_logout',
-      message: 'You have been logged out because a new session was started from another location.',
-    });
-    await AuditService.log({
-      userId: user._id.toString(),
-      username: user.username,
-      action: 'CONCURRENT_SESSION_KILL',
-      resourceType: 'auth',
-      resourceId: user._id.toString(),
-      details: `Existing session terminated by single-session policy — ${sessionKillContext} from ${req.ip}`,
-      ipAddress: req.ip,
-      userAgent: req.get('user-agent'),
-      severity: 'medium',
-    });
-    logger.info(`Single-session policy: existing session(s) for '${user.username}' were force-logged out and refresh token revoked`);
-  }
+  if (!allowMultipleSessions) await enforceSingleWebSession(user, req, sessionKillContext);
 
   // Generate tokens
   const payload: JWTPayload = {
@@ -934,29 +936,7 @@ export const verifyMFA = async (req: AuthRequest, res: Response): Promise<void> 
       }
     }
 
-    if (!allowMultipleSessions) {
-      // Revoke old refresh token in DB so disconnected sessions also lose refresh ability
-      user.refreshToken = undefined;
-      await user.save();
-      await endOtherSessions(user._id.toString());
-
-      emitToUser(user.username, 'session_event', {
-        type: 'force_logout',
-        message: 'You have been logged out because a new session was started from another location.',
-      });
-      await AuditService.log({
-        userId: user._id.toString(),
-        username: user.username,
-        action: 'CONCURRENT_SESSION_KILL',
-        resourceType: 'auth',
-        resourceId: user._id.toString(),
-        details: `Existing session terminated by single-session policy — new MFA-verified login from ${req.ip}`,
-        ipAddress: req.ip,
-        userAgent: req.get('user-agent'),
-        severity: 'medium',
-      });
-      logger.info(`Single-session policy: existing session(s) for '${user.username}' were force-logged out and refresh token revoked`);
-    }
+    if (!allowMultipleSessions) await enforceSingleWebSession(user, req, 'new MFA-verified login');
 
     // Generate final tokens
     const payload: JWTPayload = {
@@ -1162,28 +1142,7 @@ export const setupMFAVerify = async (req: AuthRequest, res: Response): Promise<v
     const refreshExpiry = refreshLifetime(req, refreshExpiryDays);
     const allowMultipleSessions = sessionConfig?.systemSettings?.session?.allowMultipleSessions ?? true;
 
-    if (!allowMultipleSessions) {
-      // Revoke old refresh token in DB so disconnected sessions also lose refresh ability
-      user.refreshToken = undefined;
-      await user.save();
-      await endOtherSessions(user._id.toString());
-
-      emitToUser(user.username, 'session_event', {
-        type: 'force_logout',
-        message: 'You have been logged out because a new session was started from another location.',
-      });
-      await AuditService.log({
-        userId: user._id.toString(),
-        username: user.username,
-        action: 'CONCURRENT_SESSION_KILL',
-        resourceType: 'auth',
-        resourceId: user._id.toString(),
-        details: `Existing session terminated by single-session policy — new TOTP MFA setup login from ${req.ip}`,
-        ipAddress: req.ip,
-        userAgent: req.get('user-agent'),
-        severity: 'medium',
-      });
-    }
+    if (!allowMultipleSessions) await enforceSingleWebSession(user, req, 'new TOTP MFA setup login');
 
     // Generate final tokens — user is now fully authenticated
     const payload: JWTPayload = {
@@ -1381,28 +1340,7 @@ export const setupMFAEmailVerify = async (req: AuthRequest, res: Response): Prom
     const refreshExpiry = refreshLifetime(req, refreshExpiryDays);
     const allowMultipleSessions = sessionConfig?.systemSettings?.session?.allowMultipleSessions ?? true;
 
-    if (!allowMultipleSessions) {
-      // Revoke old refresh token in DB so disconnected sessions also lose refresh ability
-      user.refreshToken = undefined;
-      await user.save();
-      await endOtherSessions(user._id.toString());
-
-      emitToUser(user.username, 'session_event', {
-        type: 'force_logout',
-        message: 'You have been logged out because a new session was started from another location.',
-      });
-      await AuditService.log({
-        userId: user._id.toString(),
-        username: user.username,
-        action: 'CONCURRENT_SESSION_KILL',
-        resourceType: 'auth',
-        resourceId: user._id.toString(),
-        details: `Existing session terminated by single-session policy — new email MFA setup login from ${req.ip}`,
-        ipAddress: req.ip,
-        userAgent: req.get('user-agent'),
-        severity: 'medium',
-      });
-    }
+    if (!allowMultipleSessions) await enforceSingleWebSession(user, req, 'new email MFA setup login');
 
     // Generate final tokens — user is now fully authenticated
     const payload: JWTPayload = {

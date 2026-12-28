@@ -440,8 +440,8 @@ export default function SecurityPoliciesSubTab({ onMessage, onNavigate }: Props)
                 onChange={e => setSessionSettings(p => ({ ...p, allowMultipleSessions: e.target.checked }))}
                 className="w-4 h-4 text-orange-600 rounded mt-0.5" />
               <div>
-                <span className="text-sm font-medium text-gray-700 dark:text-gray-300 block">Allow multiple concurrent sessions</span>
-                <span className="text-xs text-gray-500 dark:text-gray-400">Users can be logged in from multiple devices</span>
+                <span className="text-sm font-medium text-gray-700 dark:text-gray-300 block">Allow multiple website sessions</span>
+                <span className="text-xs text-gray-500 dark:text-gray-400">When off, a new website login ends the user&apos;s other website sessions. The mobile app always allows several phones.</span>
               </div>
             </label>
           </div>

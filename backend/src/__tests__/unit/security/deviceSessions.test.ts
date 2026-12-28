@@ -126,6 +126,32 @@ describe('one login on several phones', () => {
   });
 });
 
+describe('"allow multiple sessions" turned off', () => {
+  const webLogin = async () =>
+    (await request(app).post('/api/v1/auth/login').set('User-Agent', 'Mozilla/5.0 Chrome')
+      .send({ username: 'station1', password: PASSWORD }).expect(200)).body.data;
+
+  it('limits the website to one session and never affects phones', async () => {
+    await SystemConfig.create({
+      configType: 'system_settings', systemSettings: { session: { allowMultipleSessions: false } }, lastUpdatedBy: 't',
+    } as any);
+    await makeUser();
+    const ended = jest.spyOn(websocket, 'emitSessionsEnded');
+    const everyone = jest.spyOn(websocket, 'emitToUser');
+    const web1 = await webLogin();
+    const phones = [await login(), await login()];
+    await refresh(web1.refreshToken).expect(200); // phones signing in leave the website alone
+    expect(ended).not.toHaveBeenCalled();
+
+    const web2 = await webLogin();
+    await refresh(web1.refreshToken).expect(401);
+    await refresh(web2.refreshToken).expect(200);
+    for (const p of phones) await refresh(p.refreshToken).expect(200);
+    expect(ended.mock.calls.map((c) => c[0])).toEqual([[(jwt.decode(web1.accessToken) as any).sid]]);
+    expect(everyone).not.toHaveBeenCalled();
+  });
+});
+
 describe('admin actions', () => {
   const asAdmin = async () => {
     await makeUser({ username: 'root', email: 'root@test.com', role: 'super_admin', station: undefined });

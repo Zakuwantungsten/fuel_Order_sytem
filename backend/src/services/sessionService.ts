@@ -18,8 +18,10 @@ export const hashToken = (token: string): string =>
 const expiryOf = (token: string): Date =>
   new Date(((jwt.decode(token) as { exp: number }).exp) * 1000);
 
+const MOBILE_AGENT = 'FuelOrderMobile';
+
 export const isMobileClient = (req: Request): boolean =>
-  (req.get('user-agent') || '').includes('FuelOrderMobile');
+  (req.get('user-agent') || '').includes(MOBILE_AGENT);
 
 /** Mobile stays signed in until logout; web uses the admin-configured lifetime. */
 export const refreshLifetime = (req: Request, configuredDays?: number): string | undefined =>
@@ -106,6 +108,14 @@ export async function endSession(ownerId: string, sid: string): Promise<void> {
 export async function endOtherSessions(ownerId: string, keepSid?: string): Promise<number> {
   const res = await RefreshSession.deleteMany({ ownerId, ...(keepSid ? { _id: { $ne: keepSid } } : {}) });
   return res.deletedCount;
+}
+
+/** End an account's website sessions, leaving its phones signed in. Returns the ended session ids. */
+export async function endWebSessions(ownerId: string): Promise<string[]> {
+  const sessions = await RefreshSession.find({ ownerId, userAgent: { $not: new RegExp(MOBILE_AGENT) } }).select('_id').lean();
+  const sids = sessions.map((s) => String(s._id));
+  await RefreshSession.deleteMany({ _id: { $in: sids } });
+  return sids;
 }
 
 /**
