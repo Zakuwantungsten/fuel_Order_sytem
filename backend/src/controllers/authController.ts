@@ -6,7 +6,10 @@ import UserMFA from '../models/UserMFA';
 import LoginActivity from '../models/LoginActivity';
 import { KnownDevice } from '../models/KnownDevice';
 import { ApiError } from '../middleware/errorHandler';
-import { generateTokens, verifyRefreshToken, isIssuedBefore, logger, createDriverUserId } from '../utils';
+import { verifyRefreshToken, isIssuedBefore, logger, createDriverUserId } from '../utils';
+import {
+  openSession, rotateSession, endSession, endOtherSessions, revokeAllSessions, refreshLifetime, hashToken,
+} from '../services/sessionService';
 import { AuditService } from '../utils/auditService';
 import AnomalyDetectionService from '../utils/anomalyDetectionService';
 import { AuthRequest, invalidateAuthUserCache } from '../middleware/auth';
@@ -87,6 +90,7 @@ function recordLoginActivityAndNotify(
   user: IUserDocument,
   req: AuthRequest,
   sessionConfig: any,
+  sid: string,
   loginMethod?: string,
 ): void {
   const notifSettings = sessionConfig?.systemSettings?.notifications;
@@ -98,7 +102,7 @@ function recordLoginActivityAndNotify(
   const parsed = parseUA(ua);
 
   (LoginActivity as any).recordLogin(
-    user._id.toString(), user.refreshToken, ip, ua, loginMethod,
+    user._id.toString(), sid, ip, ua, loginMethod,
   ).then(() =>
     (KnownDevice as any).recordDevice(
       user._id.toString(), user.username, parsed.browser, parsed.os, parsed.deviceType, ip,
@@ -187,6 +191,7 @@ export async function issueSession(
     // revocation is the reliable fallback for offline/disconnected browsers.
     user.refreshToken = undefined;
     await user.save();
+    await endOtherSessions(user._id.toString());
 
     emitToUser(user.username, 'session_event', {
       type: 'force_logout',
@@ -213,10 +218,8 @@ export async function issueSession(
     role: user.role,
   };
 
-  const { accessToken, refreshToken } = generateTokens(payload, accessExpiry, refreshExpiry);
+  const { accessToken, refreshToken, sid } = await openSession(req, payload, accessExpiry, refreshExpiry);
 
-  // Hash refresh token before storage, update last login (Gap 2)
-  user.refreshToken = crypto.createHash('sha256').update(refreshToken).digest('hex');
   user.lastLogin = new Date();
   await user.save();
 
@@ -250,7 +253,7 @@ export async function issueSession(
     refreshToken,
   };
 
-  recordLoginActivityAndNotify(user, req, sessionConfig, loginMethod);
+  recordLoginActivityAndNotify(user, req, sessionConfig, sid, loginMethod);
 
   // ── Remember Me: set rotating HttpOnly refresh-token cookie ──────────
   // Only for non-driver, voluntarily persistent sessions. JS cannot read this
@@ -391,11 +394,7 @@ export const register = async (req: AuthRequest, res: Response): Promise<void> =
       role: user.role,
     };
 
-    const { accessToken, refreshToken } = generateTokens(payload);
-
-    // Hash refresh token before storage (Gap 2)
-    user.refreshToken = crypto.createHash('sha256').update(refreshToken).digest('hex');
-    await user.save();
+    const { accessToken, refreshToken } = await openSession(req, payload);
 
     logger.info(`New user registered: ${username}`);
 
@@ -437,12 +436,7 @@ export const login = async (req: AuthRequest, res: Response): Promise<void> => {
     // Mobile app sessions are long-lived ("stay logged in until logout"): issue a
     // 365-day refresh token for the mobile client (identified by its user-agent),
     // while web keeps the admin-configured TTL. Rotation extends it on each use.
-    const isMobileClient = (req.get('user-agent') || '').includes('FuelOrderMobile');
-    const refreshExpiry = isMobileClient
-      ? '365d'
-      : refreshExpiryDays
-      ? `${refreshExpiryDays}d`
-      : undefined;
+    const refreshExpiry = refreshLifetime(req, refreshExpiryDays);
 
     if (isDriverLogin) {
       // Secure driver authentication using DriverCredential model
@@ -554,11 +548,7 @@ export const login = async (req: AuthRequest, res: Response): Promise<void> => {
         role: driverUser.role as any,
       };
 
-      const { accessToken, refreshToken } = generateTokens(payload, accessExpiry, refreshExpiry);
-
-      // Hash and persist the driver's refresh token (Gap 8)
-      driverCredential.refreshToken = crypto.createHash('sha256').update(refreshToken).digest('hex');
-      await driverCredential.save();
+      const { accessToken, refreshToken } = await openSession(req, payload, accessExpiry, refreshExpiry);
 
       logger.info(`Driver logged in: ${actualTruckNo}`);
 
@@ -919,7 +909,7 @@ export const verifyMFA = async (req: AuthRequest, res: Response): Promise<void> 
     const jwtExpiryHours = sessionConfig?.systemSettings?.session?.jwtExpiry;
     const refreshExpiryDays = sessionConfig?.systemSettings?.session?.refreshTokenExpiry;
     const accessExpiry = jwtExpiryHours ? `${jwtExpiryHours}h` : undefined;
-    const refreshExpiry = refreshExpiryDays ? `${refreshExpiryDays}d` : undefined;
+    const refreshExpiry = refreshLifetime(req, refreshExpiryDays);
     const allowMultipleSessions = sessionConfig?.systemSettings?.session?.allowMultipleSessions ?? true;
 
     // Trust device if requested
@@ -948,6 +938,7 @@ export const verifyMFA = async (req: AuthRequest, res: Response): Promise<void> 
       // Revoke old refresh token in DB so disconnected sessions also lose refresh ability
       user.refreshToken = undefined;
       await user.save();
+      await endOtherSessions(user._id.toString());
 
       emitToUser(user.username, 'session_event', {
         type: 'force_logout',
@@ -974,10 +965,9 @@ export const verifyMFA = async (req: AuthRequest, res: Response): Promise<void> 
       role: user.role,
     };
 
-    const { accessToken, refreshToken } = generateTokens(payload, accessExpiry, refreshExpiry);
+    const { accessToken, refreshToken, sid } = await openSession(req, payload, accessExpiry, refreshExpiry);
 
-    // Hash refresh token before storage, update last login
-    user.refreshToken = crypto.createHash('sha256').update(refreshToken).digest('hex');
+    user.refreshToken = undefined; // consume the one-time MFA token
     user.lastLogin = new Date();
     await user.save();
 
@@ -1004,7 +994,7 @@ export const verifyMFA = async (req: AuthRequest, res: Response): Promise<void> 
       refreshToken,
     };
 
-    recordLoginActivityAndNotify(user, req, sessionConfig, verificationResult.methodUsed);
+    recordLoginActivityAndNotify(user, req, sessionConfig, sid, verificationResult.methodUsed);
 
     // ── Remember Me cookie after MFA verification ──────────────────────
     // Guard: do not persist a session for users who still must change their
@@ -1169,13 +1159,14 @@ export const setupMFAVerify = async (req: AuthRequest, res: Response): Promise<v
     const jwtExpiryHours = sessionConfig?.systemSettings?.session?.jwtExpiry;
     const refreshExpiryDays = sessionConfig?.systemSettings?.session?.refreshTokenExpiry;
     const accessExpiry = jwtExpiryHours ? `${jwtExpiryHours}h` : undefined;
-    const refreshExpiry = refreshExpiryDays ? `${refreshExpiryDays}d` : undefined;
+    const refreshExpiry = refreshLifetime(req, refreshExpiryDays);
     const allowMultipleSessions = sessionConfig?.systemSettings?.session?.allowMultipleSessions ?? true;
 
     if (!allowMultipleSessions) {
       // Revoke old refresh token in DB so disconnected sessions also lose refresh ability
       user.refreshToken = undefined;
       await user.save();
+      await endOtherSessions(user._id.toString());
 
       emitToUser(user.username, 'session_event', {
         type: 'force_logout',
@@ -1201,9 +1192,9 @@ export const setupMFAVerify = async (req: AuthRequest, res: Response): Promise<v
       role: user.role,
     };
 
-    const { accessToken, refreshToken } = generateTokens(payload, accessExpiry, refreshExpiry);
+    const { accessToken, refreshToken, sid } = await openSession(req, payload, accessExpiry, refreshExpiry);
 
-    user.refreshToken = crypto.createHash('sha256').update(refreshToken).digest('hex');
+    user.refreshToken = undefined; // consume the one-time MFA token
     user.lastLogin = new Date();
     await user.save();
 
@@ -1221,7 +1212,7 @@ export const setupMFAVerify = async (req: AuthRequest, res: Response): Promise<v
       refreshToken,
     };
 
-    recordLoginActivityAndNotify(user, req, sessionConfig, 'totp_setup');
+    recordLoginActivityAndNotify(user, req, sessionConfig, sid, 'totp_setup');
 
     // ── Remember Me cookie after forced MFA setup ───────────────────────
     // Guard: do not persist a session for users who still must change their
@@ -1387,13 +1378,14 @@ export const setupMFAEmailVerify = async (req: AuthRequest, res: Response): Prom
     const jwtExpiryHours = sessionConfig?.systemSettings?.session?.jwtExpiry;
     const refreshExpiryDays = sessionConfig?.systemSettings?.session?.refreshTokenExpiry;
     const accessExpiry = jwtExpiryHours ? `${jwtExpiryHours}h` : undefined;
-    const refreshExpiry = refreshExpiryDays ? `${refreshExpiryDays}d` : undefined;
+    const refreshExpiry = refreshLifetime(req, refreshExpiryDays);
     const allowMultipleSessions = sessionConfig?.systemSettings?.session?.allowMultipleSessions ?? true;
 
     if (!allowMultipleSessions) {
       // Revoke old refresh token in DB so disconnected sessions also lose refresh ability
       user.refreshToken = undefined;
       await user.save();
+      await endOtherSessions(user._id.toString());
 
       emitToUser(user.username, 'session_event', {
         type: 'force_logout',
@@ -1419,9 +1411,9 @@ export const setupMFAEmailVerify = async (req: AuthRequest, res: Response): Prom
       role: user.role,
     };
 
-    const { accessToken, refreshToken } = generateTokens(payload, accessExpiry, refreshExpiry);
+    const { accessToken, refreshToken, sid } = await openSession(req, payload, accessExpiry, refreshExpiry);
 
-    user.refreshToken = crypto.createHash('sha256').update(refreshToken).digest('hex');
+    user.refreshToken = undefined; // consume the one-time MFA token
     user.lastLogin = new Date();
     await user.save();
 
@@ -1439,7 +1431,7 @@ export const setupMFAEmailVerify = async (req: AuthRequest, res: Response): Prom
       refreshToken,
     };
 
-    recordLoginActivityAndNotify(user, req, sessionConfig, 'email_setup');
+    recordLoginActivityAndNotify(user, req, sessionConfig, sid, 'email_setup');
 
     // ── Remember Me cookie after email MFA setup ───────────────────────────
     // Guard: do not persist a session for users who still must change their
@@ -1481,7 +1473,7 @@ export const refreshToken = async (req: AuthRequest, res: Response): Promise<voi
 
     // Verify refresh token signature and expiry
     const decoded = verifyRefreshToken(token);
-    const hashedToken = crypto.createHash('sha256').update(token).digest('hex');
+    const hashedToken = hashToken(token);
 
     // Read DB session config so the refreshed tokens honour any TTL changes made
     // by the super-admin in the Security tab without a server restart.
@@ -1490,12 +1482,7 @@ export const refreshToken = async (req: AuthRequest, res: Response): Promise<voi
     const rtRefreshExpiryDays = sessionSysConfig?.systemSettings?.session?.refreshTokenExpiry;
     const rtAccessExpiry = rtJwtExpiryHours ? `${rtJwtExpiryHours}h` : undefined;
     // Keep mobile sessions long-lived on rotation too (see login handler).
-    const rtIsMobileClient = (req.get('user-agent') || '').includes('FuelOrderMobile');
-    const rtRefreshExpiry = rtIsMobileClient
-      ? '365d'
-      : rtRefreshExpiryDays
-      ? `${rtRefreshExpiryDays}d`
-      : undefined;
+    const rtRefreshExpiry = refreshLifetime(req, rtRefreshExpiryDays);
 
     // Driver refresh token path (Gap 8)
     if (decoded.userId.startsWith('driver_')) {
@@ -1513,22 +1500,22 @@ export const refreshToken = async (req: AuthRequest, res: Response): Promise<voi
         throw new ApiError(401, 'Invalid refresh token');
       }
 
-      if (driverCredential.refreshToken !== hashedToken) {
-        // Token reuse detected — revoke driver session (Gap 3)
-        driverCredential.refreshToken = undefined;
-        await driverCredential.save();
-        logger.warn(`Refresh token reuse detected for driver: ${driverCredential.truckNo}`);
-        throw new ApiError(401, 'Invalid refresh token');
-      }
-
       const payload: JWTPayload = {
         userId: decoded.userId,
         username: driverCredential.truckNo,
         role: 'driver' as any,
       };
-      const tokens = generateTokens(payload, rtAccessExpiry, rtRefreshExpiry);
-      driverCredential.refreshToken = crypto.createHash('sha256').update(tokens.refreshToken).digest('hex');
-      await driverCredential.save();
+      let tokens = await rotateSession({ token, sid: decoded.sid }, payload, rtAccessExpiry, rtRefreshExpiry);
+      if (!tokens && !decoded.sid && driverCredential.refreshToken === hashedToken) {
+        // Signed in before per-device sessions existed: move this phone over.
+        tokens = await openSession(req, payload, rtAccessExpiry, rtRefreshExpiry, hashedToken);
+        driverCredential.refreshToken = undefined;
+        await driverCredential.save();
+      }
+      if (!tokens) {
+        logger.warn(`Refresh token rejected for driver: ${driverCredential.truckNo}`);
+        throw new ApiError(401, 'Invalid refresh token');
+      }
 
       res.status(200).json({
         success: true,
@@ -1547,20 +1534,9 @@ export const refreshToken = async (req: AuthRequest, res: Response): Promise<voi
  
     if (
       user.isDeleted || user.isBanned || !user.isActive ||
-      isIssuedBefore(decoded as { iat?: number }, user.passwordChangedAt)
+      isIssuedBefore(decoded as { iat?: number }, user.passwordChangedAt) ||
+      isIssuedBefore(decoded as { iat?: number }, user.sessionsRevokedAt)
     ) {
-      throw new ApiError(401, 'Invalid refresh token');
-    }
-
-    if (user.refreshToken !== hashedToken) {
-      // Token reuse detected — revoke all sessions AND clear any remember-me cookie
-      user.refreshToken = undefined;
-      await user.save();
-      // Clear the compromised cookie so it cannot be retried
-      if (usedCookie) {
-        res.clearCookie('fuel_order_refresh', { path: '/api' });
-      }
-      logger.warn(`Refresh token reuse detected for user: ${user.username}`);
       throw new ApiError(401, 'Invalid refresh token');
     }
 
@@ -1571,11 +1547,21 @@ export const refreshToken = async (req: AuthRequest, res: Response): Promise<voi
       role: user.role,
     };
 
-    const tokens = generateTokens(payload, rtAccessExpiry, rtRefreshExpiry);
-
-    // Hash and store the new refresh token (Gap 2)
-    user.refreshToken = crypto.createHash('sha256').update(tokens.refreshToken).digest('hex');
-    await user.save();
+    let tokens = await rotateSession({ token, sid: decoded.sid }, payload, rtAccessExpiry, rtRefreshExpiry);
+    if (!tokens && !decoded.sid && user.refreshToken === hashedToken) {
+      // Signed in before per-device sessions existed: move this device over.
+      tokens = await openSession(req, payload, rtAccessExpiry, rtRefreshExpiry, hashedToken);
+      user.refreshToken = undefined;
+      await user.save();
+    }
+    if (!tokens) {
+      // Clear the dead cookie so it is not retried
+      if (usedCookie) {
+        res.clearCookie('fuel_order_refresh', { path: '/api' });
+      }
+      logger.warn(`Refresh token rejected for user: ${user.username}`);
+      throw new ApiError(401, 'Invalid refresh token');
+    }
 
     // ── Rotate the HttpOnly cookie if this request came from one ─────────
     // Each use of the cookie issues a brand-new token and resets the TTL
@@ -1595,7 +1581,7 @@ export const refreshToken = async (req: AuthRequest, res: Response): Promise<voi
       res.status(200).json({
         success: true,
         message: 'Token refreshed successfully',
-        data: { ...tokens, sessionTimeoutMinutes },
+        data: { accessToken: tokens.accessToken, refreshToken: tokens.refreshToken, sessionTimeoutMinutes },
       });
     }
   } catch (error: any) {
@@ -1617,8 +1603,12 @@ export const logout = async (req: AuthRequest, res: Response): Promise<void> => 
       throw new ApiError(401, 'Not authenticated');
     }
 
-    // Clear refresh token from DB
-    await User.findByIdAndUpdate(req.user.userId, { refreshToken: null });
+    // End this device's session only — other phones on the same login stay signed in.
+    if (req.user.sid) {
+      await endSession(req.user.userId, req.user.sid);
+    } else if (!req.user.userId.startsWith('driver_')) {
+      await User.findByIdAndUpdate(req.user.userId, { refreshToken: null });
+    }
 
     // Clear the remember-me HttpOnly cookie regardless of whether it was used
     // This ensures logout is complete across all remember-me sessions on this device
@@ -1707,8 +1697,11 @@ export const updateProfile = async (req: AuthRequest, res: Response): Promise<vo
     if (firstName) user.firstName = firstName;
     if (lastName) user.lastName = lastName;
     if (email) user.email = email;
-    if (department !== undefined) user.department = department;
-    if (station !== undefined) user.station = station;
+    // `station` decides which LPOs a manager can see, so only admins may change their own.
+    if (['super_admin', 'admin'].includes(req.user.role)) {
+      if (department !== undefined) user.department = department;
+      if (station !== undefined) user.station = station;
+    }
 
     await user.save();
 
@@ -1786,19 +1779,19 @@ export const changePassword = async (req: AuthRequest, res: Response): Promise<v
     user.passwordResetAt = undefined;
     user.pendingActivation = false; // Belt-and-suspenders: ensure pending clears on any password change
 
-    // The save below revokes every existing token, so hand this device a fresh pair
+    // Saving revokes every existing token, so hand this device a fresh pair
     // (same lifetimes as login) — other devices must sign in again.
     const sessionConfig = await SystemConfig.findOne({ configType: 'system_settings' });
     const jwtExpiryHours = sessionConfig?.systemSettings?.session?.jwtExpiry;
     const refreshExpiryDays = sessionConfig?.systemSettings?.session?.refreshTokenExpiry;
-    const isMobileClient = (req.get('user-agent') || '').includes('FuelOrderMobile');
-    const { accessToken, refreshToken } = generateTokens(
+    await user.save();
+    await revokeAllSessions(user._id.toString());
+    const { accessToken, refreshToken } = await openSession(
+      req,
       { userId: user._id.toString(), username: user.username, role: user.role },
       jwtExpiryHours ? `${jwtExpiryHours}h` : undefined,
-      isMobileClient ? '365d' : refreshExpiryDays ? `${refreshExpiryDays}d` : undefined,
+      refreshLifetime(req, refreshExpiryDays),
     );
-    user.refreshToken = crypto.createHash('sha256').update(refreshToken).digest('hex');
-    await user.save();
 
     if ((req.cookies as any)?.fuel_order_refresh) {
       res.cookie('fuel_order_refresh', refreshToken, refreshCookieOptions(refreshExpiryDays ?? 30));
@@ -1852,16 +1845,14 @@ export const firstLoginPassword = async (req: AuthRequest, res: Response): Promi
       const jwtExpiryHours = sessionConfig?.systemSettings?.session?.jwtExpiry;
       const refreshExpiryDays = sessionConfig?.systemSettings?.session?.refreshTokenExpiry;
       const accessExpiry = jwtExpiryHours ? `${jwtExpiryHours}h` : undefined;
-      const refreshExpiry = refreshExpiryDays ? `${refreshExpiryDays}d` : undefined;
+      const refreshExpiry = refreshLifetime(req, refreshExpiryDays);
 
       const payload: JWTPayload = {
         userId: user._id.toString(),
         username: user.username,
         role: user.role,
       };
-      const { accessToken, refreshToken } = generateTokens(payload, accessExpiry, refreshExpiry);
-      user.refreshToken = crypto.createHash('sha256').update(refreshToken).digest('hex');
-      await user.save();
+      const { accessToken, refreshToken } = await openSession(req, payload, accessExpiry, refreshExpiry);
 
       // Establish/rotate the Remember Me cookie so the new refresh token is in
       // sync with the DB. Honour either the user's remembered intent or an
@@ -1934,7 +1925,7 @@ export const firstLoginPassword = async (req: AuthRequest, res: Response): Promi
     const jwtExpiryHours = sessionConfig?.systemSettings?.session?.jwtExpiry;
     const refreshExpiryDays = sessionConfig?.systemSettings?.session?.refreshTokenExpiry;
     const accessExpiry = jwtExpiryHours ? `${jwtExpiryHours}h` : undefined;
-    const refreshExpiry = refreshExpiryDays ? `${refreshExpiryDays}d` : undefined;
+    const refreshExpiry = refreshLifetime(req, refreshExpiryDays);
 
     const payload: JWTPayload = {
       userId: user._id.toString(),
@@ -1942,11 +1933,11 @@ export const firstLoginPassword = async (req: AuthRequest, res: Response): Promi
       role: user.role,
     };
 
-    const { accessToken, refreshToken } = generateTokens(payload, accessExpiry, refreshExpiry);
-
-    // Store hashed refresh token and save everything in a single DB write
-    user.refreshToken = crypto.createHash('sha256').update(refreshToken).digest('hex');
+    // The new password ends every session opened with the temporary one.
     await user.save();
+    await revokeAllSessions(user._id.toString());
+    invalidateAuthUserCache(user._id);
+    const { accessToken, refreshToken } = await openSession(req, payload, accessExpiry, refreshExpiry);
 
     // Establish the Remember Me cookie now that the user has activated their
     // account by setting their own password. We do this when the user opted into
@@ -2010,7 +2001,7 @@ export const activateAccount = async (req: AuthRequest, res: Response): Promise<
     const jwtExpiryHours = sessionConfig?.systemSettings?.session?.jwtExpiry;
     const refreshExpiryDays = sessionConfig?.systemSettings?.session?.refreshTokenExpiry;
     const accessExpiry = jwtExpiryHours ? `${jwtExpiryHours}h` : undefined;
-    const refreshExpiry = refreshExpiryDays ? `${refreshExpiryDays}d` : undefined;
+    const refreshExpiry = refreshLifetime(req, refreshExpiryDays);
 
     const payload: JWTPayload = {
       userId: user._id.toString(),
@@ -2018,9 +2009,8 @@ export const activateAccount = async (req: AuthRequest, res: Response): Promise<
       role: user.role,
     };
 
-    const { accessToken, refreshToken } = generateTokens(payload, accessExpiry, refreshExpiry);
+    const { accessToken, refreshToken } = await openSession(req, payload, accessExpiry, refreshExpiry);
 
-    user.refreshToken = crypto.createHash('sha256').update(refreshToken).digest('hex');
     user.lastLogin = new Date();
     await user.save();
 
@@ -2233,10 +2223,9 @@ export const resetPassword = async (req: AuthRequest, res: Response): Promise<vo
     user.resetPasswordToken = undefined;
     user.resetPasswordExpires = undefined;
     
-    // Also clear refresh tokens for security
-    user.refreshToken = undefined;
-    
     await user.save();
+    await revokeAllSessions(user._id.toString());
+    invalidateAuthUserCache(user._id);
 
     logger.info(`Password reset successful for user: ${user.username}`);
 

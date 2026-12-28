@@ -30,6 +30,7 @@ export { SecurityEvent, ISecurityEvent } from './SecurityEvent';
 export { FuelPriceHistory, FuelPriceSchedule, IFuelPriceHistory, IFuelPriceSchedule } from './FuelPrice';
 export { FeatureFlag, IFeatureFlag } from './FeatureFlag';
 export { default as Webhook, IWebhook, WEBHOOK_EVENTS } from './Webhook';
+export { RefreshSession, IRefreshSession } from './RefreshSession';
 export { PendingOTP, IPendingOTP } from './PendingOTP';
 export { default as Passkey, IPasskey } from './Passkey';
 export { default as PasskeyChallenge, IPasskeyChallenge } from './PasskeyChallenge';

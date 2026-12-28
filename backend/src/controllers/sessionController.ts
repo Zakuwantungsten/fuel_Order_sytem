@@ -1,9 +1,21 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { activeSessionTracker } from '../utils/activeSessionTracker';
+import { revokeAllSessions } from '../services/sessionService';
+import { emitToUser } from '../services/websocket';
 import { ApiError } from '../middleware/errorHandler';
 import logger from '../utils/logger';
 import AuditService from '../utils/auditService';
+
+/** Sign the account out everywhere. The user can log in again straight away. */
+async function forceLogout(userId: string, username: string): Promise<void> {
+  await revokeAllSessions(userId);
+  activeSessionTracker.remove(userId);
+  emitToUser(username, 'session_event', {
+    type: 'force_logout',
+    message: 'You have been logged out by an administrator.',
+  });
+}
 
 /**
  * GET /api/v1/system-admin/sessions
@@ -32,7 +44,7 @@ export const terminateSession = async (req: AuthRequest, res: Response): Promise
       throw new ApiError(404, 'Session not found or already expired');
     }
 
-    activeSessionTracker.terminate(userId);
+    await forceLogout(userId, target.username);
 
     await AuditService.log({
       action: 'SESSION_TERMINATED',
@@ -60,7 +72,8 @@ export const terminateSession = async (req: AuthRequest, res: Response): Promise
  */
 export const terminateAllSessions = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const terminated = activeSessionTracker.terminateAll(req.user?.userId);
+    const terminated = (await activeSessionTracker.getActive()).filter((s) => s.userId !== req.user?.userId);
+    for (const s of terminated) await forceLogout(s.userId, s.username);
 
     await AuditService.log({
       action: 'SESSION_TERMINATED',

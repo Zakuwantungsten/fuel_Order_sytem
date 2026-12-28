@@ -163,7 +163,7 @@ export default function NotificationsScreen() {
               </Text>
             ) : null
           }
-          ItemSeparatorComponent={() => <View style={{ height: 6 }} />}
+          ItemSeparatorComponent={() => <View style={{ height: spacing.sm }} />}
           ListEmptyComponent={
             <Card>
               <EmptyState icon="notifications-off-outline" title="No notifications" subtitle="You're all caught up." />

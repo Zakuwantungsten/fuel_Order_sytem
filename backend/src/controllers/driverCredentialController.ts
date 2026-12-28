@@ -5,6 +5,8 @@ import { ApiError } from '../middleware/errorHandler';
 import { AuthRequest } from '../middleware/auth';
 import { getPaginationParams, createPaginatedResponse, calculateSkip, logger, sanitizeRegexInput } from '../utils';
 import { AuditService } from '../utils/auditService';
+import { revokeAllSessions } from '../services/sessionService';
+import { createDriverUserId } from '../utils/truckNumber';
 import { emitDataChange } from '../services/websocket';
 import { tryDecryptData } from '../utils/cryptoUtils';
 
@@ -291,6 +293,7 @@ export const resetDriverPIN = async (req: AuthRequest, res: Response): Promise<v
     credential.failedLoginAttempts = 0;
     credential.lockedUntil = undefined;
     await credential.save();
+    await revokeAllSessions(createDriverUserId(credential.truckNo));
 
     // Log PIN reset
     await AuditService.log({
@@ -338,6 +341,7 @@ export const deactivateDriverCredential = async (req: AuthRequest, res: Response
 
     credential.isActive = false;
     await credential.save();
+    await revokeAllSessions(createDriverUserId(credential.truckNo));
 
     // Log deactivation
     await AuditService.logDelete(

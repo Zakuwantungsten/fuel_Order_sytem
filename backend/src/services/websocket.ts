@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken';
 import { config } from '../config';
 import { getRedisPub, getRedisSub } from '../config/redis';
 import logger from '../utils/logger';
+import { isTokenStillValid } from '../middleware/auth';
 
 let io: SocketIOServer | null = null;
 
@@ -60,7 +61,7 @@ export const initializeWebSocket = (server: HTTPServer): SocketIOServer => {
   }
 
   // Authentication middleware
-  io.use((socket: AuthSocket, next) => {
+  io.use(async (socket: AuthSocket, next) => {
     const token = socket.handshake.auth.token || socket.handshake.headers.authorization?.replace('Bearer ', '');
 
     if (!token) {
@@ -70,6 +71,7 @@ export const initializeWebSocket = (server: HTTPServer): SocketIOServer => {
 
     try {
       const decoded = jwt.verify(token, config.jwtSecret) as any;
+      if (!(await isTokenStillValid(decoded))) return next(new Error('Invalid token'));
       socket.userId = decoded.userId;
       socket.username = decoded.username;
       socket.role = decoded.role;
@@ -248,6 +250,10 @@ export const emitToUser = (username: string, event: string, data: any): void => 
     return;
   }
   io.to(`user:${username}`).emit(event, data);
+  // Do not rely on the client to hang up when its session has ended.
+  if (event === 'session_event' && data?.type !== 'account_updated') {
+    io.in(`user:${username}`).disconnectSockets(true);
+  }
   logger.debug(`Event '${event}' emitted to user: ${username}`);
 };
 

@@ -88,14 +88,35 @@ async function refreshAccessToken(): Promise<RefreshResult> {
     await saveTokens({ accessToken: newAccess, refreshToken: newRefresh ?? refreshToken });
     return { status: 'ok', token: newAccess };
   } catch (e) {
-    // Server explicitly rejected the refresh token → real logout.
-    if (axios.isAxiosError(e) && e.response && (e.response.status === 401 || e.response.status === 403)) {
+    // Only our API's own 401 ends the session. A 403 comes from the firewall or an
+    // access policy, not from the token, so it must not sign the user out.
+    if (axios.isAxiosError(e) && e.response?.status === 401 && e.response.data?.success === false) {
+      // Signed in again while this was in flight: the new session is not affected.
+      if ((await getRefreshToken()) !== refreshToken) return { status: 'network' };
       return { status: 'auth_failed' };
     }
-    // No response (offline, server down, timeout) → keep the session.
+    // Offline, timeout, server down, blocked → keep the session and try again later.
     return { status: 'network' };
   }
 }
+
+/** Refresh once for all callers; signs out only if the server rejects the session. */
+export async function refreshSession(): Promise<RefreshResult> {
+  if (!refreshPromise) {
+    refreshPromise = refreshAccessToken().finally(() => {
+      refreshPromise = null;
+    });
+  }
+  const result = await refreshPromise;
+  if (result.status === 'auth_failed') {
+    await clearTokens();
+    onAuthFailure?.();
+  }
+  return result;
+}
+
+/** Endpoints that do not use the access token, so refreshing it cannot help. */
+const NO_REFRESH = ['/auth/login', '/auth/refresh'];
 
 apiClient.interceptors.response.use(
   (response) => response,
@@ -105,28 +126,15 @@ apiClient.interceptors.response.use(
       | undefined;
 
     const status = error.response?.status;
-    const isAuthEndpoint = original?.url?.includes('/auth/');
+    const canRefresh = !NO_REFRESH.some((path) => original?.url?.includes(path));
 
-    if (status === 401 && original && !original._retry && !isAuthEndpoint) {
+    if (status === 401 && original && !original._retry && canRefresh) {
       original._retry = true;
 
-      if (!refreshPromise) {
-        refreshPromise = refreshAccessToken().finally(() => {
-          refreshPromise = null;
-        });
-      }
-      const result = await refreshPromise;
-
+      const result = await refreshSession();
       if (result.status === 'ok') {
         original.headers.Authorization = `Bearer ${result.token}`;
         return apiClient(original);
-      }
-
-      // Only force re-login when the server definitively rejected the session.
-      // On a network failure we keep tokens so the user stays logged in.
-      if (result.status === 'auth_failed') {
-        await clearTokens();
-        onAuthFailure?.();
       }
     }
 

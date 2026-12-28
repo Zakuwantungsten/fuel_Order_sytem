@@ -31,9 +31,13 @@ function phaseMeta(phase: JourneyPhase, colors: ReturnType<typeof useTheme>['col
 export default function DriverHome({
   highlightLpoNo,
   highlightTruckNo,
+  highlightOpen,
+  highlightTap,
 }: {
   highlightLpoNo?: string;
   highlightTruckNo?: string;
+  highlightOpen?: boolean;
+  highlightTap?: string;
 } = {}) {
   const { user } = useAuth();
   const { colors, spacing, radius, font, weight } = useTheme();
@@ -42,6 +46,7 @@ export default function DriverHome({
   const [selected, setSelected] = useState<DriverLpoEntry | null>(null);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const scrollRef = useRef<ScrollView>(null);
+  const openedTap = useRef<string | null>(null);
   const rowOffsets = useRef<Record<string, number>>({});
 
   const query = useQuery<DriverDashboard>({
@@ -67,13 +72,19 @@ export default function DriverHome({
     if (idx < 0) return;
     const entry = query.data.lpoEntries[idx];
     setHighlightedId(entry.id);
+    // Open the details once per tap, not again on every refresh.
+    const tap = `${highlightLpoNo}|${highlightTap ?? ''}`;
+    if (highlightOpen && openedTap.current !== tap) {
+      openedTap.current = tap;
+      setSelected(entry);
+    }
     const offset = rowOffsets.current[entry.id];
     if (offset != null) {
       scrollRef.current?.scrollTo({ y: Math.max(0, offset - 24), animated: true });
     }
     const t = setTimeout(() => setHighlightedId(null), 5000);
     return () => clearTimeout(t);
-  }, [highlightLpoNo, highlightTruckNo, query.data?.lpoEntries]);
+  }, [highlightLpoNo, highlightTruckNo, highlightOpen, highlightTap, query.data?.lpoEntries]);
 
   if (!truck) {
     return (

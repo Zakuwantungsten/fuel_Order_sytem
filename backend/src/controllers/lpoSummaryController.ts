@@ -1073,7 +1073,7 @@ export const getLPOSummaryById = async (req: AuthRequest, res: Response): Promis
   try {
     const { id } = req.params;
 
-    const lpoSummary = await LPOSummary.findOne({ _id: id, isDeleted: false });
+    const lpoSummary = await LPOSummary.findOne(await visibleLpoMatch(req, { _id: id, isDeleted: false }));
 
     if (!lpoSummary) {
       throw new ApiError(404, 'LPO document not found');
@@ -1099,7 +1099,7 @@ export const getLPOSummaryByLPONo = async (req: AuthRequest, res: Response): Pro
   try {
     const { lpoNo } = req.params;
 
-    const lpoSummary = await LPOSummary.findOne({ lpoNo, isDeleted: false });
+    const lpoSummary = await LPOSummary.findOne(await visibleLpoMatch(req, { lpoNo, isDeleted: false }));
 
     if (!lpoSummary) {
       throw new ApiError(404, 'LPO document not found');
@@ -4210,6 +4210,19 @@ function applyManagerStationScope(
   }
 }
 
+/** Narrow a single-LPO lookup to what a manager-tier user may see. */
+async function visibleLpoMatch(
+  req: AuthRequest,
+  match: Record<string, any>
+): Promise<Record<string, any>> {
+  const scope = await resolveManagerScope(req.user);
+  if (!scope) return match;
+  const scoped = { ...match };
+  applyManagerStationScope(scoped, scope, {});
+  if (scope.dateFloor) scoped.date = { $gte: scope.dateFloor };
+  return scoped;
+}
+
 function buildEffectiveStationMatch(stationNames: string[]): Record<string, any> | null {
   const names = [...new Set(
     stationNames.map((station) => sanitizeRegexInput(station.trim())).filter(Boolean)
@@ -4586,7 +4599,7 @@ export const downloadLPOPDF = async (req: AuthRequest, res: Response): Promise<v
   try {
     const { id } = req.params;
 
-    const lpoSummary = await LPOSummary.findOne({ _id: id, isDeleted: false }).lean();
+    const lpoSummary = await LPOSummary.findOne(await visibleLpoMatch(req, { _id: id, isDeleted: false })).lean();
     if (!lpoSummary) {
       throw new ApiError(404, 'LPO document not found');
     }

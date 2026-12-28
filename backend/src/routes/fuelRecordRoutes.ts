@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { fuelRecordController } from '../controllers';
 import { asyncHandler } from '../middleware/errorHandler';
 import { authenticate, authorize } from '../middleware/auth';
+import { blockStationManagers } from '../middleware/stationManagerAccess';
 import { fuelRecordValidation, commonValidation } from '../middleware/validation';
 import { validate } from '../utils/validate';
 import { createEditLockHandlers } from '../controllers/editLockController';
@@ -12,6 +13,7 @@ const router = Router();
 
 // All routes require authentication
 router.use(authenticate);
+router.use(blockStationManagers);
 
 // Get routes
 router.get('/available-periods', asyncHandler(fuelRecordController.getAvailablePeriods));

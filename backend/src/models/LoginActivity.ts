@@ -3,7 +3,7 @@ import { KnownDevice } from './KnownDevice';
 
 export interface ILoginActivity extends Document {
   userId: mongoose.Types.ObjectId;
-  sessionToken: string; // hashed — links to the refresh token hash for revocation
+  sessionToken: string; // RefreshSession id, for revocation
   ipAddress: string;
   userAgent: string;
   browser: string;
@@ -90,7 +90,7 @@ LoginActivitySchema.index({ loginAt: 1 }, { expireAfterSeconds: 90 * 24 * 60 * 6
  */
 LoginActivitySchema.statics.recordLogin = async function (
   userId: string,
-  refreshTokenHash: string,
+  sessionId: string,
   ip: string,
   userAgent: string,
   mfaMethod?: string,
@@ -105,7 +105,7 @@ LoginActivitySchema.statics.recordLogin = async function (
 
   return this.create({
     userId,
-    sessionToken: refreshTokenHash,
+    sessionToken: sessionId,
     ipAddress: ip,
     userAgent,
     browser,

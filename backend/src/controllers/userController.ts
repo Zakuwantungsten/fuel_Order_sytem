@@ -10,6 +10,7 @@ import { getPaginationParams, createPaginatedResponse, calculateSkip, logger, fo
 import { AuditService } from '../utils/auditService';
 import { emailService } from '../services/emailService';
 import crypto from 'crypto';
+import { revokeAllSessions } from '../services/sessionService';
 import { emitToUser, emitDataChange } from '../services/websocket';
 
 /**
@@ -388,15 +389,22 @@ export const updateUser = async (req: AuthRequest, res: Response): Promise<void>
     invalidateAuthUserCache(id);
     logger.info(`User updated: ${user.username} by ${req.user?.username}`);
 
-    // Notify the affected user via WebSocket so their session reflects changes immediately
-    const roleOrPermissionChanged = 'role' in updateData || 'station' in updateData || 'isActive' in updateData;
-    emitToUser(existingUser.username, 'session_event', {
-      type: 'account_updated',
-      message: roleOrPermissionChanged
-        ? 'Your account has been updated by an administrator. Please log in again to apply the changes.'
-        : 'Your account details have been updated by an administrator. Please log in again.',
-      requiresRelogin: true,
-    });
+    // Editing a name, email, etc. must not interrupt the user. Compare values, not
+    // keys: the edit form always submits every field.
+    if (existingUser.isActive && !user.isActive) {
+      await revokeAllSessions(id);
+      emitToUser(existingUser.username, 'session_event', {
+        type: 'account_deactivated',
+        message: 'Your account has been deactivated by an administrator.',
+      });
+    } else if (existingUser.role !== user.role || (existingUser.station || '') !== (user.station || '')) {
+      // Web signs in again to load the new access; the mobile app just reloads the profile.
+      emitToUser(existingUser.username, 'session_event', {
+        type: 'account_updated',
+        message: 'Your access has been changed by an administrator. Please log in again to apply the changes.',
+        requiresRelogin: true,
+      });
+    }
 
     // Log audit trail
     await AuditService.logUpdate(
@@ -447,7 +455,7 @@ export const deleteUser = async (req: AuthRequest, res: Response): Promise<void>
       throw new ApiError(404, 'User not found');
     }
 
-    invalidateAuthUserCache(id);
+    await revokeAllSessions(id);
     logger.info(`User deleted: ${user.username} by ${req.user?.username}`);
 
     // Immediately kick the deleted user out via WebSocket
@@ -533,7 +541,6 @@ export const resetUserPassword = async (req: AuthRequest, res: Response): Promis
     user.password = initialPassword;
     user.mustChangePassword = true;
     user.passwordResetAt = new Date();
-    user.refreshToken = undefined;
     // Clear any old activation token
     user.activationToken = undefined;
     user.activationTokenExpires = undefined;
@@ -550,7 +557,7 @@ export const resetUserPassword = async (req: AuthRequest, res: Response): Promis
 
     await user.save();
 
-    invalidateAuthUserCache(user._id);
+    await revokeAllSessions(user._id.toString());
     logger.info(`Password reset for user: ${user.username} by ${req.user?.username} (method: ${provisioningMethod})`);
 
     // Kick the user out so they must re-authenticate with the new credentials
@@ -655,13 +662,10 @@ export const toggleUserStatus = async (req: AuthRequest, res: Response): Promise
 
     // Toggle status
     user.isActive = !user.isActive;
-    // Revoke refresh tokens when deactivating so existing sessions cannot renew
-    if (!user.isActive) {
-      user.refreshToken = undefined;
-    }
     await user.save();
 
-    invalidateAuthUserCache(id);
+    if (user.isActive) invalidateAuthUserCache(id);
+    else await revokeAllSessions(id);
     logger.info(`User status toggled: ${user.username} (${user.isActive ? 'active' : 'inactive'}) by ${req.user?.username}`);
 
     // If deactivating, immediately force the user off via WebSocket
@@ -723,10 +727,9 @@ export const banUser = async (req: AuthRequest, res: Response): Promise<void> =>
     user.bannedBy = req.user?.username || 'system';
     user.bannedReason = reason || 'No reason provided';
     user.isActive = false; // Also deactivate when banned
-    user.refreshToken = undefined; // Clear refresh token to force logout
     await user.save();
 
-    invalidateAuthUserCache(id);
+    await revokeAllSessions(id);
     logger.warn(`User banned: ${user.username} by ${req.user?.username}. Reason: ${reason}`);
 
     // Immediately kick the banned user out via WebSocket
@@ -1015,6 +1018,7 @@ export const bulkDeleteUsers = async (req: AuthRequest, res: Response): Promise<
       { isDeleted: true, deletedAt: new Date() }
     );
 
+    for (const u of usersToDelete) await revokeAllSessions(String(u._id));
     for (const deletedId of userIds) invalidateAuthUserCache(deletedId);
 
     // Notify all affected users via WebSocket
@@ -1082,9 +1086,8 @@ export const bulkResetPasswords = async (req: AuthRequest, res: Response): Promi
         user.password = temporaryPassword;
         user.mustChangePassword = true;
         user.passwordResetAt = new Date();
-        (user as any).refreshToken = undefined;
         await user.save();
-        invalidateAuthUserCache(user._id);
+        await revokeAllSessions(user._id.toString());
 
         emitToUser(user.username, 'session_event', {
           type: 'password_reset',

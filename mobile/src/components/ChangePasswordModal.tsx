@@ -12,6 +12,7 @@ import {
 import { useTheme } from '../theme';
 import { apiClient, getApiErrorMessage } from '../api/client';
 import { saveTokens } from '../auth/secureStore';
+import { forgetPushRegistration, registerForPush } from '../push/registerPush';
 
 export default function ChangePasswordModal({
   visible,
@@ -54,6 +55,9 @@ export default function ChangePasswordModal({
       const tokens = res.data?.data;
       if (tokens?.accessToken) {
         await saveTokens({ accessToken: tokens.accessToken, refreshToken: tokens.refreshToken ?? null });
+        // Changing the password signs out every phone and drops their push tokens.
+        forgetPushRegistration();
+        void registerForPush();
       }
       setDone(true);
       setTimeout(close, 1200);

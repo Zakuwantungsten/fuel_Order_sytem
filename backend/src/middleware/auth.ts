@@ -6,6 +6,7 @@ import { JWTPayload, UserRole } from '../types';
 import { User, DriverCredential } from '../models';
 import logger from '../utils/logger';
 import { isIssuedBefore } from '../utils/jwt';
+import { continueAsDriver } from './driverAccess';
 import { activeSessionTracker } from '../utils/activeSessionTracker';
 import SecurityEventLogger from '../utils/securityEventLogger';
 import BlocklistService from '../services/blocklistService';
@@ -46,6 +47,7 @@ interface CachedAuthUser {
   isBanned?: boolean;
   passwordResetAt?: Date;
   passwordChangedAt?: Date;
+  sessionsRevokedAt?: Date;
   createdAt?: Date;
 }
 
@@ -63,7 +65,7 @@ async function getAuthUser(userId: string): Promise<CachedAuthUser | null> {
   if (hit && Date.now() < hit.expiry) return hit.user;
 
   const user = await User.findById(userId)
-    .select('username role isActive isDeleted isBanned passwordResetAt passwordChangedAt createdAt')
+    .select('username role isActive isDeleted isBanned passwordResetAt passwordChangedAt sessionsRevokedAt createdAt')
     .lean<(CachedAuthUser & { _id: unknown }) | null>();
 
   // Negative results are cached too, so a revoked token doesn't hit the DB on
@@ -176,7 +178,31 @@ export interface AuthRequest extends Request {
     userId: string;
     username: string;
     role: UserRole;
+    /** Device session this token belongs to (absent on older tokens). */
+    sid?: string;
   };
+}
+
+/**
+ * Whether the account behind a verified token may still use it. Used by the
+ * WebSocket handshake, which does not pass through `authenticate`.
+ */
+export async function isTokenStillValid(decoded: JWTPayload & { iat?: number }): Promise<boolean> {
+  if (decoded.userId.startsWith('driver_')) {
+    const truck = decoded.userId.replace(/^driver_/, '').replace(/_/g, '-');
+    const credential = await DriverCredential.findOne({
+      truckNo: { $in: [truck, truck.replace(/-/g, ' ')] },
+      isActive: true,
+    }).select('pinChangedAt').lean();
+    return !!credential && !isIssuedBefore(decoded, credential.pinChangedAt);
+  }
+  if (!mongoose.Types.ObjectId.isValid(decoded.userId)) return false;
+  const user = await getAuthUser(decoded.userId);
+  return (
+    !!user && user.isActive && !user.isDeleted && !user.isBanned &&
+    !isIssuedBefore(decoded, user.passwordChangedAt) &&
+    !isIssuedBefore(decoded, user.sessionsRevokedAt)
+  );
 }
 
 /**
@@ -272,6 +298,7 @@ export const authenticate = async (
         userId: decoded.userId,
         username: decoded.username,
         role: decoded.role,
+        sid: decoded.sid,
       };
 
       const driverIp = getClientIp(req);
@@ -282,7 +309,7 @@ export const authenticate = async (
       // (CF-Connecting-IP first) so the marked IP matches the checked IP.
       BlocklistService.markTrusted(resolveBlocklistIP(req));
 
-      next();
+      await continueAsDriver(req, res, next);
       return;
     }
 
@@ -380,6 +407,14 @@ export const authenticate = async (
       return;
     }
 
+    if (isIssuedBefore(decoded as { iat?: number }, user.sessionsRevokedAt)) {
+      res.status(401).json({
+        success: false,
+        message: 'Your session was ended. Please log in again.',
+      });
+      return;
+    }
+
     // Attach user info to request.
     // SECURITY: role/username are taken from the freshly-loaded DB record, not the
     // JWT payload, so an admin demotion (or rename) takes effect immediately instead
@@ -388,6 +423,7 @@ export const authenticate = async (
       userId: decoded.userId,
       username: user.username,
       role: user.role,
+      sid: decoded.sid,
     };
 
     const ip = getClientIp(req);
@@ -473,6 +509,11 @@ export const authenticate = async (
     // Resolved with the same helper the blocklist middlewares use
     // (CF-Connecting-IP first) so the marked IP matches the checked IP.
     BlocklistService.markTrusted(resolveBlocklistIP(req));
+
+    if (user.role === 'driver') {
+      await continueAsDriver(req, res, next);
+      return;
+    }
 
     next();
   } catch (error: any) {

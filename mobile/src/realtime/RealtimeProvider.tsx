@@ -5,19 +5,22 @@ import { router } from 'expo-router';
 import { SOCKET_URL } from '../config';
 import { useAuth } from '../auth/AuthContext';
 import { getAccessToken } from '../auth/secureStore';
+import { refreshSession } from '../api/client';
 import { getNotifications } from '../api/notifications';
 import { useToast } from '../components/NotificationToast';
 import { isSuperManager, resolveUserStation } from '../api/manager';
 import type { AuthUser } from '../types';
 
-/** Session events that terminate the current session — kept in sync with web NotificationBell. */
+/**
+ * Session events that end the current session. `account_updated` (role or station
+ * changed) is not one of them: the app reloads the profile instead.
+ */
 const SESSION_TERMINATING_EVENTS = new Set([
   'force_logout',
   'account_deactivated',
   'account_banned',
   'account_deleted',
   'password_reset',
-  'account_updated',
 ]);
 
 /**
@@ -60,26 +63,50 @@ function isStationRelevant(
 }
 
 export function RealtimeProvider({ children }: { children: React.ReactNode }) {
-  const { user, signOut } = useAuth();
+  const { user, signOut, reloadUser } = useAuth();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
+
+  // Never show one account's cached data to the next person who signs in.
+  const signedIn = !!user;
+  useEffect(() => {
+    if (!signedIn) queryClient.clear();
+  }, [signedIn, queryClient]);
 
   useEffect(() => {
     if (!user) return;
 
     let socket: Socket | null = null;
     let cancelled = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
 
     (async () => {
       const token = await getAccessToken();
       if (!token || cancelled) return;
 
       socket = io(SOCKET_URL, {
-        auth: { token },
+        // Read the token on every (re)connect; the one from launch will have expired.
+        auth: (cb) => {
+          getAccessToken().then((t) => cb({ token: t }), () => cb({ token }));
+        },
         transports: ['websocket'],
         reconnection: true,
         reconnectionAttempts: Infinity,
         reconnectionDelay: 2000,
+      });
+
+      // socket.io does not retry by itself when the server turns the connection away.
+      const reconnectSoon = () => {
+        clearTimeout(retry);
+        retry = setTimeout(() => socket?.connect(), 5000);
+      };
+      socket.on('connect_error', async () => {
+        if (!socket || socket.active) return; // network problem: retried automatically
+        const result = await refreshSession();
+        if (!cancelled && result.status !== 'auth_failed') reconnectSoon();
+      });
+      socket.on('disconnect', (reason) => {
+        if (reason === 'io server disconnect' && !cancelled) reconnectSoon();
       });
 
       const refreshNotifications = () => {
@@ -166,6 +193,10 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       // Admin session actions (ban, deactivate, password reset, force logout, etc.)
       // Sign out immediately so the user must re-authenticate.
       socket.on('session_event', async (payload?: { type?: string }) => {
+        if (payload?.type === 'account_updated') {
+          reloadUser().catch(() => {});
+          return;
+        }
         if (!payload?.type || !SESSION_TERMINATING_EVENTS.has(payload.type)) return;
         await signOut();
         router.replace('/login');
@@ -174,12 +205,13 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
 
     return () => {
       cancelled = true;
+      clearTimeout(retry);
       if (socket) {
         socket.removeAllListeners();
         socket.disconnect();
       }
     };
-  }, [user, queryClient, showToast, signOut]);
+  }, [user, queryClient, showToast, signOut, reloadUser]);
 
   return <>{children}</>;
 }

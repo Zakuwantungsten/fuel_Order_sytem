@@ -32,9 +32,11 @@ export default function HomeScreen() {
   const { user } = useAuth();
   const { spacing } = useTheme();
   const home = roleHomeFor(user?.role);
-  const { highlightLpoNo, highlightTruckNo } = useLocalSearchParams<{
+  const { highlightLpoNo, highlightTruckNo, highlightOpen, highlightTap } = useLocalSearchParams<{
     highlightLpoNo?: string;
     highlightTruckNo?: string;
+    highlightOpen?: string;
+    highlightTap?: string;
   }>();
 
   if (home === 'driver') {
@@ -42,6 +44,8 @@ export default function HomeScreen() {
       <DriverHome
         highlightLpoNo={highlightLpoNo}
         highlightTruckNo={highlightTruckNo}
+        highlightOpen={highlightOpen === '1'}
+        highlightTap={highlightTap}
       />
     );
   }
@@ -50,6 +54,8 @@ export default function HomeScreen() {
       <ManagerHome
         highlightLpoNo={highlightLpoNo}
         highlightTruckNo={highlightTruckNo}
+        highlightOpen={highlightOpen === '1'}
+        highlightTap={highlightTap}
       />
     );
   }

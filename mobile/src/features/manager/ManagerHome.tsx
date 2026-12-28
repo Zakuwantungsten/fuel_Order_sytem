@@ -42,9 +42,13 @@ function shortName(s: string) {
 export default function ManagerHome({
   highlightLpoNo,
   highlightTruckNo,
+  highlightOpen,
+  highlightTap,
 }: {
   highlightLpoNo?: string;
   highlightTruckNo?: string;
+  highlightOpen?: boolean;
+  highlightTap?: string;
 } = {}) {
   const { user } = useAuth();
   const { colors, spacing, radius, font, weight } = useTheme();
@@ -64,7 +68,7 @@ export default function ManagerHome({
   const flatListRef = useRef<FlatList>(null);
   const lastKnownFirstId = useRef<string | undefined>(undefined);
   const prevUpdateSignalRef = useRef<number | undefined>(undefined);
-  const lastHighlightRef = useRef<string | null>(null);
+  const handledHighlight = useRef<string | null>(null);
 
   const { data: currencyMap } = useQuery({
     queryKey: ['station-currencies'],
@@ -164,45 +168,51 @@ export default function ManagerHome({
   const entries = useMemo(() => query.data?.pages.flatMap((p) => p.entries) ?? [], [query.data]);
   const total = query.data?.pages[0]?.total ?? 0;
 
-  // Clear filters once per notification deep link so the target LPO can be found.
+  // Opened from a notification: search for that LPO, so it is found straight away
+  // however old it is instead of paging through the whole list.
   useEffect(() => {
     if (!highlightLpoNo) return;
-    const key = `${highlightLpoNo}|${highlightTruckNo ?? ''}`;
-    if (lastHighlightRef.current === key) return;
-    lastHighlightRef.current = key;
-    setSearchInput('');
-    setSearch('');
+    setSearchInput(highlightLpoNo);
+    setSearch(highlightLpoNo);
     setSelectedStations([]);
     setCustomZambiaOnly(false);
-  }, [highlightLpoNo, highlightTruckNo]);
+  }, [highlightLpoNo, highlightTap]);
 
-  // Scroll to and highlight a truck row when opened from a notification deep link.
+  // Once it has loaded, highlight the truck and open its details if asked to.
   useEffect(() => {
-    if (!highlightLpoNo || query.isLoading) return;
-    if (query.isFetchingNextPage) return;
-
-    const idx = findLpoHighlightIndex(entries, highlightLpoNo, highlightTruckNo);
-    if (idx >= 0) {
-      const entry = entries[idx];
-      setHighlightedId(entry.id);
-      requestAnimationFrame(() => {
-        flatListRef.current?.scrollToIndex({ index: idx, animated: true, viewPosition: 0.25 });
-      });
-      const t = setTimeout(() => setHighlightedId(null), 5000);
-      return () => clearTimeout(t);
-    }
-
-    if (query.hasNextPage && !query.isFetchingNextPage) {
+    const key = `${highlightLpoNo}|${highlightTap ?? ''}`;
+    if (!highlightLpoNo || search !== highlightLpoNo || handledHighlight.current === key) return;
+    if (query.isFetching) return; // wait for fresh data, e.g. the cancellation itself
+    let idx = findLpoHighlightIndex(entries, highlightLpoNo, highlightTruckNo);
+    if (idx < 0 && query.hasNextPage) {
       query.fetchNextPage();
+      return;
     }
+    // The truck may have been renamed on the LPO since; show the LPO anyway.
+    if (idx < 0) idx = findLpoHighlightIndex(entries, highlightLpoNo);
+    if (idx < 0) return;
+    handledHighlight.current = key;
+    setHighlightedId(entries[idx].id);
+    if (highlightOpen) setSelected(entries[idx]);
+    requestAnimationFrame(() => {
+      flatListRef.current?.scrollToIndex({ index: idx, animated: true, viewPosition: 0.25 });
+    });
   }, [
     highlightLpoNo,
     highlightTruckNo,
+    highlightOpen,
+    highlightTap,
+    search,
     entries,
-    query.isLoading,
+    query.isFetching,
     query.hasNextPage,
-    query.isFetchingNextPage,
   ]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!highlightedId) return;
+    const t = setTimeout(() => setHighlightedId(null), 5000);
+    return () => clearTimeout(t);
+  }, [highlightedId]);
 
   // Reset the "new entries" signal whenever the sort changes so we don't show a
   // stale chip after switching from a different sort back to newest.
@@ -395,7 +405,15 @@ export default function ManagerHome({
             }}
           ListEmptyComponent={
             <Card>
-              <EmptyState icon="receipt-outline" title="No LPO entries found" />
+              {highlightLpoNo && search === highlightLpoNo ? (
+                <EmptyState
+                  icon="receipt-outline"
+                  title={`LPO ${highlightLpoNo} can't be shown`}
+                  subtitle="It is outside the dates or stations you can view."
+                />
+              ) : (
+                <EmptyState icon="receipt-outline" title="No LPO entries found" />
+              )}
             </Card>
           }
           ListFooterComponent={

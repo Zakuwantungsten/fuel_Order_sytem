@@ -85,19 +85,23 @@ export async function scheduleLocalNotification(title: string, body: string): Pr
         title,
         body,
         sound: 'notification.wav',
-        channelId: 'default',
       },
-      trigger: null,
+      trigger: { channelId: 'default' },
     });
   } catch {
     // Non-fatal.
   }
 }
 
+/** The server drops this device's token when a session ends, so register afresh next time. */
+export function forgetPushRegistration(): void {
+  registeredToken = null;
+}
+
 /** Best-effort: obtain an Expo push token and register it with the backend. */
 export async function registerForPush(): Promise<void> {
   try {
-    if (isExpoGo) return;
+    if (isExpoGo || registeredToken) return;
     if (!Device.isDevice) return;
 
     const projectId = getProjectId();
@@ -126,19 +130,24 @@ export async function registerForPush(): Promise<void> {
     await apiClient.post('/notifications/mobile-subscribe', { expoPushToken: token });
     registeredToken = token;
   } catch (err) {
-    // Non-fatal, but log so background-push failures are diagnosable.
+    // Non-fatal: tried again the next time the app comes to the foreground.
     console.warn('[registerForPush] failed:', err);
-    // TEMPORARY DEBUG — remove after diagnosing push registration failure
-    const { Alert } = require('react-native');
-    Alert.alert('Push Debug', `Registration failed:\n${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
 /** Best-effort: remove the device token on logout. */
 export async function unregisterPush(): Promise<void> {
   try {
-    if (!registeredToken) return;
-    await apiClient.delete('/notifications/mobile-subscribe', { data: { expoPushToken: registeredToken } });
+    if (isExpoGo || !Device.isDevice) return;
+    let token = registeredToken;
+    if (!token) {
+      // Not registered since launch, but the server may still hold this device's token.
+      const projectId = getProjectId();
+      if (!projectId) return;
+      const Notifications = await import('expo-notifications');
+      token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+    }
+    await apiClient.delete('/notifications/mobile-subscribe', { data: { expoPushToken: token } });
     registeredToken = null;
   } catch {
     /* ignore */

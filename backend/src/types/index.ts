@@ -221,6 +221,8 @@ export interface IUser {
   passwordResetAt?: Date;
   /** Tokens issued before this moment are rejected */
   passwordChangedAt?: Date;
+  /** Tokens issued before this are rejected (forced logout, ban, etc.). */
+  sessionsRevokedAt?: Date;
   theme?: 'light' | 'dark';
   refreshToken?: string;
   resetPasswordToken?: string;
@@ -711,6 +713,8 @@ export interface JWTPayload {
   userId: string;
   username: string;
   role: UserRole;
+  /** RefreshSession id. Absent on tokens issued before per-device sessions. */
+  sid?: string;
 }
 
 // System Configuration Types

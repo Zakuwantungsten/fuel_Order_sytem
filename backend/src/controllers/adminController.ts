@@ -12,6 +12,8 @@ import { AuditService } from '../utils/auditService';
 import { getClientIP } from '../utils/getClientIP';
 import emailService from '../services/emailService';
 import { emitToUser, emitMaintenanceEvent, emitSecuritySettingsEvent, emitDataChange } from '../services/websocket';
+import { revokeAllSessions } from '../services/sessionService';
+import { RefreshSession } from '../models/RefreshSession';
 import { invalidateMaintenanceCache } from '../middleware/maintenance';
 import { DEFAULT_START_COLUMNS, SELECTABLE_START_COLUMNS, invalidateJourneyConfigCache, normalizeJourneyStartColumns } from '../services/journeyService';
 import {
@@ -2547,11 +2549,12 @@ export const getSystemStats = async (req: AuthRequest, res: Response): Promise<v
  */
 export const getActiveSessions = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    // Get users with refresh tokens and recent login
+    // Get users with a signed-in device and recent login
+    const signedInIds = await RefreshSession.distinct('ownerId', { ownerId: /^[0-9a-f]{24}$/ });
     const activeSessions = await User.find({
       isDeleted: false,
       isActive: true,
-      refreshToken: { $ne: null, $exists: true },
+      _id: { $in: signedInIds },
       lastLogin: { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) }, // Last 24 hours
     })
       .select('username email role lastLogin')
@@ -2588,9 +2591,7 @@ export const forceLogout = async (req: AuthRequest, res: Response): Promise<void
       return;
     }
 
-    // Clear refresh token
-    user.refreshToken = undefined;
-    await user.save();
+    await revokeAllSessions(userId);
 
     // Immediately kick the user off via WebSocket – no page refresh needed
     emitToUser(user.username, 'session_event', {
@@ -3542,12 +3543,14 @@ export const getOverviewStats = async (req: AuthRequest, res: Response): Promise
       AuditService.getRecentCriticalEvents(5),
 
       // ── Active sessions (last-login within 24 h with a live refresh token)
-      User.countDocuments({
-        isDeleted:    false,
-        isActive:     true,
-        refreshToken: { $ne: null, $exists: true },
-        lastLogin:    { $gte: new Date(now.getTime() - 24 * 60 * 60 * 1000) },
-      }),
+      RefreshSession.distinct('ownerId', { ownerId: /^[0-9a-f]{24}$/ }).then((ids) =>
+        User.countDocuments({
+          _id:       { $in: ids },
+          isDeleted: false,
+          isActive:  true,
+          lastLogin: { $gte: new Date(now.getTime() - 24 * 60 * 60 * 1000) },
+        })
+      ),
 
       // ── Pending yard fuel dispenses
       YardFuelDispense.countDocuments({ isDeleted: false, status: 'pending' }),

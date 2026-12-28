@@ -21,7 +21,7 @@ export interface NotificationsResult {
 
 function normalizeNotification(raw: Record<string, unknown>): AppNotification {
   const id = String(raw.id ?? raw._id ?? '');
-  return { ...(raw as AppNotification), id };
+  return { ...(raw as unknown as AppNotification), id };
 }
 
 export async function getNotifications(): Promise<NotificationsResult> {

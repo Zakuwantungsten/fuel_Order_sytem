@@ -3,6 +3,7 @@ import { deliveryOrderController } from '../controllers';
 import { bulkUpdateDeliveryOrders, previewBulkUpdateDeliveryOrders } from '../controllers/deliveryOrderBulkUpdateController';
 import { asyncHandler } from '../middleware/errorHandler';
 import { authenticate, authorize } from '../middleware/auth';
+import { blockStationManagers } from '../middleware/stationManagerAccess';
 import { exportRateLimiter } from '../middleware/rateLimiters';
 import { param } from 'express-validator';
 import { deliveryOrderValidation, commonValidation } from '../middleware/validation';
@@ -12,6 +13,7 @@ const router = Router();
 
 // All routes require authentication
 router.use(authenticate);
+router.use(blockStationManagers);
 
 // SDO Workbook routes (must be before /:id routes to avoid conflicts)
 router.get('/sdo/workbooks', asyncHandler(deliveryOrderController.getAllSDOWorkbooks));

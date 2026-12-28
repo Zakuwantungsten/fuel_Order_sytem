@@ -118,6 +118,9 @@ const userSchema = new Schema<IUserDocument>(
     passwordChangedAt: {
       type: Date,
     },
+    sessionsRevokedAt: {
+      type: Date,
+    },
     passwordResetAt: {
       type: Date,
       default: null,

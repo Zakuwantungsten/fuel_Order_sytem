@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { asyncHandler } from '../middleware/errorHandler';
 import { authenticate, authorize } from '../middleware/auth';
+import { stationManagersReadOnly } from '../middleware/stationManagerAccess';
 import { commonValidation } from '../middleware/validation';
 import { validate } from '../utils/validate';
 import { createYardLpoEditLockHandlers } from '../controllers/editLockController';
@@ -16,6 +17,7 @@ const EXPORT_ROLES = [
 ] as const;
 
 router.use(authenticate);
+router.use(stationManagersReadOnly);
 
 // Read routes — all authenticated users
 router.get('/next-number',       asyncHandler(darLPOController.getNextDarLPONumber));

@@ -4,6 +4,7 @@ import { matchedData } from 'express-validator';
 import { FuelRecord, DeliveryOrder } from '../models';
 import { ApiError } from '../middleware/errorHandler';
 import { AuthRequest } from '../middleware/auth';
+import { ownTruckPattern } from '../middleware/driverAccess';
 import { getPaginationParams, createPaginatedResponse, calculateSkip, logger, formatTruckNumber, sanitizeRegexInput, buildFuzzyRegex } from '../utils';
 import { AuditService } from '../utils/auditService';
 import { createMissingConfigNotification, syncConfigNotifications } from './notificationController';
@@ -257,7 +258,7 @@ export const getAllFuelRecords = async (req: AuthRequest, res: Response): Promis
 
     // Restrict drivers to their own truck's records (least-privilege)
     if (req.user?.role === 'driver') {
-      filter.truckNo = req.user.username;
+      filter.truckNo = await ownTruckPattern(req.user);
     }
 
     // Status filter: 'active' excludes cancelled, 'cancelled' shows only cancelled, default shows all
@@ -299,7 +300,7 @@ export const getAllFuelRecords = async (req: AuthRequest, res: Response): Promis
           { returnDo: { $regex: fuzzy, $options: 'i' } }
         ];
       }
-    } else if (truckNo) {
+    } else if (truckNo && req.user?.role !== 'driver') {
       // Fallback to truckNo for backwards compatibility
       const sanitized = sanitizeRegexInput(truckNo as string);
       if (sanitized) {

@@ -94,7 +94,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   action: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     justifyContent: 'center',
   },
   actionLeft: {

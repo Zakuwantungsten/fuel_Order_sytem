@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import { lpoSummaryController } from '../controllers';
 import { asyncHandler } from '../middleware/errorHandler';
-import { authenticate, authorize } from '../middleware/auth';
+import { NextFunction, Response } from 'express';
+import { authenticate, authorize, AuthRequest } from '../middleware/auth';
+import { stationManagersReadOnly } from '../middleware/stationManagerAccess';
 import { exportRateLimiter } from '../middleware/rateLimiters';
 import { lpoSummaryValidation, commonValidation } from '../middleware/validation';
 import { validate } from '../utils/validate';
@@ -12,6 +14,24 @@ const router = Router();
 
 // All routes require authentication
 router.use(authenticate);
+router.use(stationManagersReadOnly);
+
+/**
+ * Manager-tier users only see their own stations and dates. `/entries` and the
+ * single-LPO routes apply that; the bulk routes below return every station, so
+ * those roles may not use them.
+ */
+const allStationsOnly = (req: AuthRequest, res: Response, next: NextFunction): void => {
+  if (['manager', 'station_manager', 'super_manager'].includes(req.user?.role ?? '')) {
+    res.status(403).json({ success: false, message: 'You do not have permission to view this.' });
+    return;
+  }
+  next();
+};
+router.get(
+  ['/', '/workbooks', '/workbooks/*', '/summary-aggregate', '/summary-entries', '/summary-export/*', '/find-at-checkpoint', '/entry-contexts', '/check-duplicate'],
+  allStationsOnly
+);
 
 // Workbook routes (must be before /:id routes to avoid conflicts)
 // manager and super_manager have read access to workbooks

@@ -1,7 +1,7 @@
 import { Response } from 'express';
 import { User } from '../models';
 import type { AuthRequest } from '../middleware/auth';
-import { invalidateAuthUserCache } from '../middleware/auth';
+import { revokeAllSessions } from '../services/sessionService';
 import { AuditService } from '../utils/auditService';
 import logger from '../utils/logger';
 import { emitToUser, emitDataChange } from '../services/websocket';
@@ -95,16 +95,11 @@ export const bulkAction = async (req: AuthRequest, res: Response): Promise<void>
           .lean()
       : [];
 
-  const updatePayload: Record<string, unknown> =
-    action === 'deactivate'
-      ? { $set: update, $unset: { refreshToken: 1 } }
-      : { $set: update };
-
-  const result = await User.updateMany({ _id: { $in: userIds } }, updatePayload);
+  const result = await User.updateMany({ _id: { $in: userIds } }, { $set: update });
 
   if (action === 'deactivate' && usersToDeactivate.length > 0) {
     for (const u of usersToDeactivate) {
-      invalidateAuthUserCache(u._id.toString());
+      await revokeAllSessions(u._id.toString());
       emitToUser(u.username, 'session_event', {
         type: 'account_deactivated',
         message: 'Your account has been deactivated by an administrator.',

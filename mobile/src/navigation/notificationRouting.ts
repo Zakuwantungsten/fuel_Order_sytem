@@ -1,5 +1,7 @@
-import type { Router } from 'expo-router';
+import type { router as expoRouter } from 'expo-router';
 import type { AppNotification } from '../api/notifications';
+
+type Router = Pick<typeof expoRouter, 'replace'>;
 
 const LPO_TYPES = new Set(['lpo_created', 'lpo_amended', 'lpo_cancelled']);
 
@@ -7,6 +9,15 @@ export function resolveHighlightTruck(type: string, truckNo?: string): string | 
   if (!truckNo) return undefined;
   if (type === 'lpo_created') return truckNo.split(',')[0]?.trim() || undefined;
   return truckNo.trim() || undefined;
+}
+
+/** Marks each tap as new, so tapping the same notification again works. */
+function tapParams(type: string): Record<string, string> {
+  return {
+    highlightTap: String(Date.now()),
+    // A cancelled or amended notice is about one truck, so open its details.
+    ...(type === 'lpo_created' ? {} : { highlightOpen: '1' }),
+  };
 }
 
 type NotificationSource = Pick<AppNotification, 'type' | 'metadata' | 'relatedId'>;
@@ -17,6 +28,7 @@ function lpoRouteParams(source: NotificationSource): Record<string, string> | nu
   return {
     highlightLpoNo: String(source.metadata.lpoNo),
     ...(truckNo ? { highlightTruckNo: truckNo } : {}),
+    ...tapParams(source.type),
   };
 }
 
@@ -59,6 +71,7 @@ export function navigateFromPushData(router: Router, data: Record<string, unknow
     params: {
       highlightLpoNo: lpoNo,
       ...(truckNo ? { highlightTruckNo: truckNo } : {}),
+      ...tapParams(type),
     },
   });
   return true;

@@ -1,4 +1,6 @@
 import { Response } from 'express';
+import mongoose from 'mongoose';
+import { endSession, endOtherSessions } from '../services/sessionService';
 import { AuthRequest } from '../middleware/auth';
 import mfaService from '../services/mfaService';
 import { MFA } from '../models/MFA';
@@ -541,11 +543,8 @@ export const revokeSession = asyncHandler(async (req: AuthRequest, res: Response
   session.loggedOutAt = new Date();
   await session.save();
 
-  // If session's token matches a user's refreshToken, invalidate it
-  const user = await User.findById(userId).select('+refreshToken');
-  if (user && user.refreshToken === session.sessionToken) {
-    user.refreshToken = undefined as any;
-    await user.save();
+  if (mongoose.isValidObjectId(session.sessionToken)) {
+    await endSession(userId, session.sessionToken);
   }
 
   await AuditService.log({
@@ -571,12 +570,11 @@ export const revokeAllOtherSessions = asyncHandler(async (req: AuthRequest, res:
   const userId = req.user?.userId;
   if (!userId) { res.status(401).json({ success: false, message: 'Unauthorized' }); return; }
 
-  // Get current user's refresh token hash to exclude current session
-  const user = await User.findById(userId).select('+refreshToken');
-  const currentHash = user?.refreshToken;
+  const currentSid = req.user?.sid;
+  await endOtherSessions(userId, currentSid);
 
   const result = await LoginActivity.updateMany(
-    { userId, isCurrent: true, sessionToken: { $ne: currentHash } },
+    { userId, isCurrent: true, sessionToken: { $ne: currentSid } },
     { $set: { isCurrent: false, loggedOutAt: new Date() } }
   );
 
