@@ -29,6 +29,7 @@ import {
 import { AppHeader } from '../../components/AppHeader';
 import { Card, EmptyState, Loading, Tag } from '../../components/ui';
 import { PoweredByTungstack } from '../../components/Tungstack';
+import { ListCount, hasNewEntries, nextSeen } from './newEntries';
 import { LpoDetailsSheet } from '../../components/LpoDetailsSheet';
 import { findLpoHighlightIndex } from '../../navigation/notificationRouting';
 import { useTheme } from '../../theme';
@@ -63,12 +64,13 @@ export default function ManagerHome({
   const [sort, setSort] = useState<LpoSortKey>('newest');
   const [sortOpen, setSortOpen] = useState(false);
   const [selected, setSelected] = useState<LpoEntry | null>(null);
-  const [newEntriesAvailable, setNewEntriesAvailable] = useState(false);
+  // For the "New entries" chip: what the user has seen, and what the server has now.
+  const [seen, setSeen] = useState<ListCount | null>(null);
+  const [onServer, setOnServer] = useState<ListCount | null>(null);
+  const [atTop, setAtTop] = useState(true);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
 
   const flatListRef = useRef<FlatList>(null);
-  const lastKnownFirstId = useRef<string | undefined>(undefined);
-  const prevUpdateSignalRef = useRef<number | undefined>(undefined);
   const handledHighlight = useRef<string | null>(null);
 
   const { data: currencyMap } = useQuery({
@@ -78,8 +80,9 @@ export default function ManagerHome({
   });
 
   // Watches for real-time LPO change signals from RealtimeProvider without
-  // triggering an automatic re-fetch. Chip is shown; user taps to refresh.
-  const { data: lpoUpdateSignal } = useQuery<number>({
+  // triggering an automatic re-fetch. If entries were added, the chip is shown
+  // and the user taps it to refresh.
+  const { data: lpoUpdateSignal = 0 } = useQuery<number>({
     queryKey: ['lpo-update-signal'],
     queryFn: () => 0,
     staleTime: Infinity,
@@ -138,36 +141,42 @@ export default function ManagerHome({
 
   const sortLabel = SORT_OPTIONS.find((o) => o.key === sort)?.label ?? 'Newest';
 
-  const query = useInfiniteQuery<LpoPage>({
-    queryKey: [
-      'manager-lpos',
-      user?.role,
-      user?.station,
-      user?.username,
-      selectedStations.join(','),
-      customZambiaOnly,
+  const listQueryKey = [
+    'manager-lpos',
+    user?.role,
+    user?.station,
+    user?.username,
+    selectedStations.join(','),
+    customZambiaOnly,
+    search,
+    sort,
+    regularStations.join(','),
+    customStations.join(','),
+  ];
+  const listKey = JSON.stringify(listQueryKey);
+  const fetchPage = (page: number, limit: number) =>
+    getManagerLpoPage(user, {
+      page,
+      limit,
       search,
       sort,
-      regularStations.join(','),
-      customStations.join(','),
-    ],
+      selectedStations: superMgr ? selectedStations : undefined,
+      allowedStations: superMgr ? regularStations : undefined,
+      customZambiaOnly: superMgr ? customZambiaOnly : undefined,
+    });
+
+  const query = useInfiniteQuery<LpoPage>({
+    queryKey: listQueryKey,
     initialPageParam: 1,
-    queryFn: ({ pageParam }) =>
-      getManagerLpoPage(user, {
-        page: pageParam as number,
-        limit: PAGE_SIZE,
-        search,
-        sort,
-        selectedStations: superMgr ? selectedStations : undefined,
-        allowedStations: superMgr ? regularStations : undefined,
-        customZambiaOnly: superMgr ? customZambiaOnly : undefined,
-      }),
+    queryFn: ({ pageParam }) => fetchPage(pageParam as number, PAGE_SIZE),
     getNextPageParam: (last) => (last.page < last.totalPages ? last.page + 1 : undefined),
     refetchInterval: 60_000, // Fallback polling — socket invalidation handles real-time
   });
 
   const entries = useMemo(() => query.data?.pages.flatMap((p) => p.entries) ?? [], [query.data]);
-  const total = query.data?.pages[0]?.total ?? 0;
+  const firstPage = query.data?.pages[0];
+  const total = firstPage?.total ?? 0;
+  const newEntriesAvailable = !!firstPage && hasNewEntries(seen, { key: listKey, total }, onServer);
 
   // Opened from a notification: search for that LPO, so it is found straight away
   // however old it is instead of paging through the whole list.
@@ -215,42 +224,30 @@ export default function ManagerHome({
     return () => clearTimeout(t);
   }, [highlightedId]);
 
-  // Reset the "new entries" signal whenever the sort changes so we don't show a
-  // stale chip after switching from a different sort back to newest.
-  useEffect(() => {
-    setNewEntriesAvailable(false);
-    lastKnownFirstId.current = undefined;
-  }, [sort]);
+  // Opening another list (search, stations, sort, a notification) starts at the top.
+  useEffect(() => setAtTop(true), [listKey]);
 
-  // Show chip when RealtimeProvider increments the lpo-update-signal — without
-  // triggering a background re-fetch. User taps chip to fetch on their own terms.
   useEffect(() => {
-    if (lpoUpdateSignal === undefined || lpoUpdateSignal === 0) return;
-    if (prevUpdateSignalRef.current === undefined) {
-      prevUpdateSignalRef.current = lpoUpdateSignal;
-      return;
-    }
-    if (lpoUpdateSignal !== prevUpdateSignalRef.current) {
-      prevUpdateSignalRef.current = lpoUpdateSignal;
-      setNewEntriesAvailable(true);
-    }
-  }, [lpoUpdateSignal]);
+    if (firstPage) setSeen((prev) => nextSeen(prev, { key: listKey, total: firstPage.total }, atTop));
+  }, [firstPage, listKey, atTop]);
 
-  // Detect when a new entry appears at position 0 while sorted by newest.
-  // The sort effect above runs first (same render), so lastKnownFirstId is
-  // already cleared on sort changes and won't produce a false positive.
+  // Freshly loaded data replaces whatever the last check said.
+  useEffect(() => setOnServer(null), [firstPage]);
+
+  // An LPO changed. Edits and cancellations send the same signal as new LPOs, so
+  // ask the server for this list's count; only added entries raise it.
+  const checkedSignal = useRef(lpoUpdateSignal);
   useEffect(() => {
-    const currentFirstId = entries[0]?.id;
-    if (!currentFirstId) return;
-    if (
-      sort === 'newest' &&
-      lastKnownFirstId.current !== undefined &&
-      lastKnownFirstId.current !== currentFirstId
-    ) {
-      setNewEntriesAvailable(true);
-    }
-    lastKnownFirstId.current = currentFirstId;
-  }, [entries]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (lpoUpdateSignal === checkedSignal.current) return;
+    const t = setTimeout(() => {
+      checkedSignal.current = lpoUpdateSignal;
+      fetchPage(1, 1).then(
+        (page) => setOnServer({ key: listKey, total: page.total }),
+        () => {} // the 60 s poll catches up
+      );
+    }, 800); // several changes often arrive together
+    return () => clearTimeout(t);
+  }, [lpoUpdateSignal]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Toggle a station in/out of the selection
   function toggleStation(s: string) {
@@ -394,9 +391,9 @@ export default function ManagerHome({
                 animated: true,
               });
             }}
+            onScroll={(e) => setAtTop(e.nativeEvent.contentOffset.y < 40)}
+            scrollEventThrottle={100}
             onRefresh={() => {
-              setNewEntriesAvailable(false);
-              lastKnownFirstId.current = undefined;
               query.refetch();
             }}
             refreshing={query.isRefetching}
@@ -429,7 +426,6 @@ export default function ManagerHome({
           <Pressable
             onPress={() => {
               flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
-              setNewEntriesAvailable(false);
               query.refetch();
             }}
             style={[styles.newEntriesChip, { backgroundColor: colors.primary }]}
