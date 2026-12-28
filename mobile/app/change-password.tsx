@@ -13,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Redirect, router } from 'expo-router';
 import { useAuth } from '../src/auth/AuthContext';
 import { useTheme } from '../src/theme';
+import { PoweredByTungstack } from '../src/components/Tungstack';
 import * as authApi from '../src/api/auth';
 import { getApiErrorMessage } from '../src/api/client';
 import { saveTokens } from '../src/auth/secureStore';
@@ -156,6 +157,8 @@ export default function ChangePasswordScreen() {
             not changed.
           </Text>
         </View>
+
+        <PoweredByTungstack variant="pill" style={{ marginTop: 28 }} />
       </ScrollView>
     </KeyboardAvoidingView>
   );

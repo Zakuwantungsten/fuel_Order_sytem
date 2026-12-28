@@ -15,6 +15,7 @@ import { Redirect, router } from 'expo-router';
 import { useAuth } from '../src/auth/AuthContext';
 import { getApiErrorMessage } from '../src/api/client';
 import { useTheme } from '../src/theme';
+import { PoweredByTungstack } from '../src/components/Tungstack';
 
 type Mode = 'staff' | 'driver';
 
@@ -143,6 +144,8 @@ export default function LoginScreen() {
               : 'Managers, yard and station staff sign in with their account.'}
           </Text>
         </View>
+
+        <PoweredByTungstack variant="pill" style={{ marginTop: 28 }} />
       </ScrollView>
     </KeyboardAvoidingView>
   );

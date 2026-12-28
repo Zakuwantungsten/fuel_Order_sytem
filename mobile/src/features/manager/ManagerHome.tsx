@@ -28,6 +28,7 @@ import {
 } from '../../api/manager';
 import { AppHeader } from '../../components/AppHeader';
 import { Card, EmptyState, Loading, Tag } from '../../components/ui';
+import { PoweredByTungstack } from '../../components/Tungstack';
 import { LpoDetailsSheet } from '../../components/LpoDetailsSheet';
 import { findLpoHighlightIndex } from '../../navigation/notificationRouting';
 import { useTheme } from '../../theme';
@@ -419,7 +420,9 @@ export default function ManagerHome({
           ListFooterComponent={
             query.isFetchingNextPage ? (
               <ActivityIndicator style={{ marginVertical: spacing.lg }} color={colors.primary} />
-            ) : null
+            ) : (
+              <PoweredByTungstack style={{ marginTop: spacing.lg }} />
+            )
           }
         />
         {newEntriesAvailable ? (

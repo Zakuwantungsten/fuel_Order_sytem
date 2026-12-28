@@ -2,7 +2,7 @@
   "expo": {
     "name": "limka",
     "slug": "fuelorder",
-    "version": "3.0.0",
+    "version": "3.0.1",
     "orientation": "portrait",
     "runtimeVersion": {
       "policy": "appVersion"
@@ -40,9 +40,10 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/splash-icon.png",
+          "image": "./assets/brand/tungstack-splash.png",
+          "imageWidth": 160,
           "resizeMode": "contain",
-          "backgroundColor": "#0f172a"
+          "backgroundColor": "#F2A33A"
         }
       ],
       [

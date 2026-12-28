@@ -9,6 +9,7 @@ import { getStationCurrencyMap } from '../../api/config';
 import { currencyForStation, currencySymbol } from '../../api/manager';
 import { AppHeader } from '../../components/AppHeader';
 import { Card, EmptyState, Loading, Muted, Screen, SectionHeader, StatTile, Tag } from '../../components/ui';
+import { PoweredByTungstack } from '../../components/Tungstack';
 import { LpoDetailsSheet } from '../../components/LpoDetailsSheet';
 import { findLpoHighlightIndex } from '../../navigation/notificationRouting';
 import { useTheme } from '../../theme';
@@ -181,6 +182,7 @@ export default function DriverHome({
             )}
           </>
         )}
+        <PoweredByTungstack style={{ marginVertical: spacing.lg }} />
       </ScrollView>
 
       {selected ? (

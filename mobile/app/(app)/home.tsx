@@ -5,6 +5,7 @@ import { useAuth } from '../../src/auth/AuthContext';
 import { roleHomeFor } from '../../src/auth/roles';
 import { AppHeader } from '../../src/components/AppHeader';
 import { Card, EmptyState, Screen } from '../../src/components/ui';
+import { PoweredByTungstack } from '../../src/components/Tungstack';
 import { useTheme } from '../../src/theme';
 import { RoleHome } from '../../src/types';
 import DriverHome from '../../src/features/driver/DriverHome';
@@ -68,6 +69,7 @@ export default function HomeScreen() {
         <Card>
           <EmptyState icon={info.icon} title={info.title} subtitle={info.subtitle} />
         </Card>
+        <PoweredByTungstack style={{ marginTop: spacing.lg }} />
       </ScrollView>
     </Screen>
   );

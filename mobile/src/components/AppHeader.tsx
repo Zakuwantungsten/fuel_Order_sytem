@@ -10,6 +10,7 @@ import { roleLabel } from '../auth/roles';
 import { getNotificationCount } from '../api/notifications';
 import { setOsBadgeCount } from '../notifications/badge';
 import ChangePasswordModal from './ChangePasswordModal';
+import { PoweredByTungstack } from './Tungstack';
 
 /**
  * Branded top bar shared across role dashboards. The bar uses a constant dark
@@ -147,6 +148,9 @@ export function AppHeader({
             <View style={[styles.divider, { backgroundColor: colors.border }]} />
 
             <MenuItem icon="log-out-outline" label="Sign out" onPress={handleSignOut} danger />
+
+            <View style={[styles.divider, { backgroundColor: colors.border }]} />
+            <PoweredByTungstack style={{ paddingVertical: 8 }} />
           </Pressable>
         </Pressable>
       </Modal>
