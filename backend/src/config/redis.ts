@@ -96,16 +96,18 @@ export function isRedisAvailable(): boolean {
  * Create a fresh ioredis connection suitable for BullMQ.
  * BullMQ requires maxRetriesPerRequest: null for its blocking commands.
  * Each Queue / Worker should get its own dedicated connection.
+ *
+ * Keeps reconnecting for as long as Redis is away; giving up would leave the
+ * worker dead, with jobs piling up, until the server is restarted.
+ * `failFast` makes commands fail at once while disconnected instead of waiting.
  */
-export function createBullMQConnection(): Redis | null {
+export function createBullMQConnection({ failFast = false } = {}): Redis | null {
   if (!REDIS_URL) return null;
   return new Redis(REDIS_URL, {
     maxRetriesPerRequest: null,
     enableReadyCheck: false,
-    retryStrategy(times) {
-      if (times > 10) return null;
-      return Math.min(times * 200, 5000);
-    },
+    enableOfflineQueue: !failFast,
+    retryStrategy: (times) => Math.min(times * 200, 5000),
   });
 }
 

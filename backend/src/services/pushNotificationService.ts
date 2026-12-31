@@ -7,7 +7,7 @@
  */
 
 import webPush from 'web-push';
-import { Expo, ExpoPushMessage } from 'expo-server-sdk';
+import { Expo, ExpoPushMessage, ExpoPushTicket } from 'expo-server-sdk';
 import { config } from '../config';
 import { PushSubscription } from '../models/PushSubscription';
 import { enqueuePush } from './notificationQueue';
@@ -23,6 +23,37 @@ const ROLE_NAMES = new Set([
 let _initialized = false;
 
 const expo = new Expo();
+
+/** Expo normally answers within two seconds. */
+const SEND_TIMEOUT_MS = 10_000;
+/** Waits before each new attempt when Expo cannot be reached. */
+const RETRY_DELAYS_MS = [1_000, 3_000, 10_000, 30_000];
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`no reply within ${ms} ms`)), ms);
+  });
+  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+}
+
+/** Send one batch to Expo, retrying brief network or Expo failures. Throws after the last attempt. */
+async function sendExpoChunk(chunk: ExpoPushMessage[]): Promise<ExpoPushTicket[]> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await withTimeout(expo.sendPushNotificationsAsync(chunk), SEND_TIMEOUT_MS);
+    } catch (err: any) {
+      // A 4xx means the request itself is wrong; only rate limiting is worth repeating.
+      const status = err?.statusCode;
+      const permanent = status >= 400 && status < 500 && status !== 429;
+      if (permanent || attempt >= RETRY_DELAYS_MS.length) throw err;
+      logger.warn(`Expo push attempt ${attempt + 1} failed (${err?.message}); retrying in ${RETRY_DELAYS_MS[attempt]} ms`);
+      await sleep(RETRY_DELAYS_MS[attempt]);
+    }
+  }
+}
 
 function ensureVapidConfigured(): boolean {
   if (_initialized) return true;
@@ -112,7 +143,8 @@ export async function sendPushDirect(
       try {
         await webPush.sendNotification(
           { endpoint: sub.endpoint, keys: sub.keys as { p256dh: string; auth: string } },
-          pushPayload
+          pushPayload,
+          { timeout: SEND_TIMEOUT_MS }
         );
       } catch (err: any) {
         if (err.statusCode === 410 || err.statusCode === 404) {
@@ -142,11 +174,12 @@ export async function sendPushDirect(
       }));
 
     const expoSend = (async () => {
-      if (!expoMessages.length) return;
-      try {
-        const chunks = expo.chunkPushNotifications(expoMessages);
-        for (const chunk of chunks) {
-          const tickets = await expo.sendPushNotificationsAsync(chunk);
+      // One failed batch must not stop the ones after it.
+      for (const chunk of expo.chunkPushNotifications(expoMessages)) {
+        try {
+          const startedAt = Date.now();
+          const tickets = await sendExpoChunk(chunk);
+          logger.info(`Expo accepted ${tickets.length} push(es) in ${Date.now() - startedAt} ms`);
           // Log any ticket-level errors and clean up bad tokens
           for (let i = 0; i < tickets.length; i++) {
             const ticket = tickets[i];
@@ -158,9 +191,9 @@ export async function sendPushDirect(
               }
             }
           }
+        } catch (err) {
+          logger.error(`Expo push failed for ${chunk.length} device(s):`, err);
         }
-      } catch (err) {
-        logger.error('Expo push batch send failed:', err);
       }
     })();
 

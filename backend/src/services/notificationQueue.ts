@@ -42,7 +42,8 @@ export function initNotificationQueue(): void {
     return;
   }
 
-  const queueConnection = createBullMQConnection();
+  // Fail fast: when Redis is away, enqueuePush() falls back to sending directly.
+  const queueConnection = createBullMQConnection({ failFast: true });
   const workerConnection = createBullMQConnection();
 
   if (!queueConnection || !workerConnection) {
@@ -54,30 +55,28 @@ export function initNotificationQueue(): void {
   pushQueue = new Queue<PushJobData>(QUEUE_NAME, {
     connection: queueConnection,
     defaultJobOptions: {
-      attempts: 3,
-      backoff: { type: 'exponential', delay: 2000 },
+      // sendPushDirect retries failed sends itself, so nobody is notified twice.
+      attempts: 1,
       removeOnComplete: { count: 50 },   // keep last 50 completed jobs
       removeOnFail: { count: 50 },       // keep last 50 failed jobs
     },
   });
 
   // Create the worker (consumer side — runs in the same process).
-  // Concurrency is intentionally low: this worker shares the heap with the
-  // web server. 300 concurrent jobs = 300 live async contexts in one process.
+  // No rate limit: these are orders people wait for, and Expo allows 600 a second.
+  // Concurrency is modest because this worker shares the heap with the web server.
   pushWorker = new Worker<PushJobData>(
     QUEUE_NAME,
     async (job: Job<PushJobData>) => {
       // Lazy-import to avoid circular dependency at module load time
       const { sendPushDirect } = await import('./pushNotificationService');
+      const waitedMs = Date.now() - job.timestamp;
+      if (waitedMs > 2000) logger.warn(`Push job ${job.id} waited ${waitedMs} ms in the queue`);
       await sendPushDirect(job.data.recipients, job.data.payload);
     },
     {
       connection: workerConnection,
-      concurrency: 5, // 5 is plenty — push APIs are the bottleneck, not this process
-      limiter: {
-        max: 20,
-        duration: 10000,
-      },
+      concurrency: 20,
     },
   );
 
@@ -89,11 +88,16 @@ export function initNotificationQueue(): void {
     logger.error(`Push job ${job?.id} failed after ${job?.attemptsMade} attempts:`, err.message);
   });
 
+  // Without a listener, a dropped Redis connection would surface as an unhandled error.
+  pushQueue.on('error', (err) => {
+    logger.error('Push queue error:', err.message);
+  });
+
   pushWorker.on('error', (err) => {
     logger.error('Push worker error:', err.message);
   });
 
-  logger.info('NotificationQueue: BullMQ queue + worker initialized (concurrency=300)');
+  logger.info('NotificationQueue: BullMQ queue + worker initialized');
 }
 
 /**

@@ -54,15 +54,14 @@ describe('GET /api/fuel-records/queued-chains', () => {
     expect(chain.queued[1].goingDoDetails).toBeNull();
   });
 
-  it('scopes drivers to their own truck', async () => {
+  it('is not open to drivers', async () => {
     const driver = await createTestUser({ username: 'T333 CCC', email: 'qcdriver@test.com', role: 'driver' });
     const driverToken = generateTestToken(driver._id.toString(), driver.username, driver.role);
     await createTestFuelRecord({ truckNo: 'T111 AAA', goingDo: 'Q9', journeyStatus: 'queued', queueOrder: 1 });
 
-    const res = await request(app)
+    await request(app)
       .get('/api/fuel-records/queued-chains')
       .set('Authorization', `Bearer ${driverToken}`)
-      .expect(200);
-    expect(res.body.data.chains).toHaveLength(0);
+      .expect(403);
   });
 });
